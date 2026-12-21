@@ -379,3 +379,12 @@ body.dark .ant-drawer-body .drawer-menu .ant-menu-item-group-list {
   background-color: color-mix(in srgb, var(--ant-color-primary) 10%, transparent) !important;
   color: var(--ant-color-primary) !important;
 }
+
+.sidebar-wallet {
+  border: none;
+  background: transparent;
+  color: var(--ant-color-primary);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 6px;
+}

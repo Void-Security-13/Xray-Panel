@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Drawer, Layout, Menu, Tooltip } from 'antd';
+import { Drawer, Layout, Menu, Modal, Tooltip, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   ApartmentOutlined,
@@ -27,6 +27,7 @@ import {
   SettingOutlined,
   SunOutlined,
   TelegramFilled,
+  WalletOutlined,
   WechatOutlined,
 } from '@ant-design/icons';
 
@@ -65,6 +66,40 @@ function DonateButton({ ariaLabel }: { ariaLabel: string }) {
     >
       <TelegramFilled aria-hidden />
     </a>
+  );
+}
+
+const WALLET_ADDRESS = 'TD4APpTtda8uSoUEc6cHurnmoAZ6f1g29k';
+
+function WalletButton() {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const fa = i18n.language === 'fa-IR';
+  const label = t('menu.donate');
+  return (
+    <>
+      <button
+        type="button"
+        className="sidebar-wallet"
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen(true)}
+      >
+        <WalletOutlined aria-hidden />
+      </button>
+      <Modal open={open} title={label} footer={null} onCancel={() => setOpen(false)}>
+        <p>{fa ? 'ارز: ترون (TRX)' : 'Coin: TRON (TRX)'}</p>
+        <p>{fa ? 'شبکه: TRC20 (ترون)' : 'Network: TRC20 (TRON)'}</p>
+        <Typography.Paragraph copyable code dir="ltr">
+          {WALLET_ADDRESS}
+        </Typography.Paragraph>
+        <Typography.Text type="danger">
+          {fa
+            ? 'فقط روی شبکه‌ی TRC20 واریز کنید. واریز روی شبکه‌ی دیگر ممکن است برگشت‌پذیر نباشد.'
+            : 'Send only on the TRC20 network. Funds sent on another network may be lost.'}
+        </Typography.Text>
+      </Modal>
+    </>
   );
 }
 
@@ -485,6 +520,7 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
         />
         <div className="sider-footer">
           <VersionBadge version={panelVersion} collapsed={railCollapsed} />
+          <WalletButton />
         </div>
       </Layout.Sider>
 
@@ -575,6 +611,7 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
         />
         <div className="drawer-footer">
           <VersionBadge version={panelVersion} />
+          <WalletButton />
         </div>
       </Drawer>
 
