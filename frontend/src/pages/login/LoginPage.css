@@ -1,0 +1,347 @@
+.login-app {
+  --bg-page: #fbeced;
+  --bg-card: rgba(255, 255, 255, 0.72);
+  --bg-card-solid: #ffffff;
+  --color-text: rgba(0, 0, 0, 0.88);
+  --color-text-subtle: rgba(0, 0, 0, 0.55);
+  --color-accent: #b80d24;
+  --color-border: rgba(255, 255, 255, 0.6);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 18px 50px rgba(99, 102, 241, 0.18);
+  --blob-1: rgba(99, 102, 241, 0.55);
+  --blob-2: rgba(236, 72, 153, 0.5);
+  --blob-3: rgba(20, 184, 166, 0.4);
+  --blob-4: rgba(251, 191, 36, 0.35);
+  --blob-5: rgba(56, 189, 248, 0.4);
+  --grid-color: rgba(99, 102, 241, 0.06);
+  --vignette: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.05) 100%);
+
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  background: linear-gradient(135deg, #fbeced 0%, #f7f3f3 50%, #ffffff 100%);
+}
+
+.login-app.is-dark {
+  --bg-page: #070304;
+  --bg-card: rgba(30, 10, 14, 0.62);
+  --bg-card-solid: #140d0f;
+  --color-text: rgba(255, 255, 255, 0.92);
+  --color-text-subtle: rgba(255, 255, 255, 0.55);
+  --color-accent: #e0172f;
+  --color-border: rgba(255, 255, 255, 0.1);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4), 0 20px 60px rgba(224, 23, 47, 0.24);
+  --blob-1: rgba(224, 23, 47, 0.42);
+  --blob-2: rgba(160, 8, 30, 0.46);
+  --blob-3: rgba(120, 0, 18, 0.40);
+  --blob-4: rgba(255, 60, 60, 0.14);
+  --blob-5: rgba(90, 0, 14, 0.38);
+  --grid-color: rgba(255, 255, 255, 0.04);
+  --vignette: radial-gradient(ellipse at center, transparent 25%, rgba(0, 0, 0, 0.5) 100%);
+  background: radial-gradient(ellipse at 25% 20%, #2a060c 0%, #070304 60%);
+}
+
+.login-app.is-dark.is-ultra {
+  --bg-page: #000;
+  --bg-card: rgba(20, 5, 8, 0.66);
+  --bg-card-solid: #0f0708;
+  --color-border: rgba(255, 255, 255, 0.06);
+  --blob-1: rgba(224, 23, 47, 0.42);
+  --blob-2: rgba(160, 8, 30, 0.46);
+  --blob-3: rgba(120, 0, 18, 0.40);
+  --blob-4: rgba(255, 60, 60, 0.14);
+  --blob-5: rgba(90, 0, 14, 0.38);
+  --grid-color: rgba(255, 255, 255, 0.025);
+  --vignette: radial-gradient(ellipse at center, transparent 20%, rgba(0, 0, 0, 0.8) 100%);
+  background: radial-gradient(ellipse at 25% 20%, #190306 0%, #000 60%);
+}
+
+.login-app::before,
+.login-app::after {
+  content: '';
+  position: absolute;
+  width: 70vw;
+  height: 70vw;
+  max-width: 900px;
+  max-height: 900px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-app::before {
+  top: -25vw;
+  left: -20vw;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--blob-1) 68%, transparent) 0%,
+    color-mix(in srgb, var(--blob-1) 32%, transparent) 42%,
+    color-mix(in srgb, var(--blob-1) 9%, transparent) 72%,
+    transparent 100%
+  );
+}
+
+.login-app::after {
+  bottom: -25vw;
+  right: -20vw;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--blob-2) 68%, transparent) 0%,
+    color-mix(in srgb, var(--blob-2) 32%, transparent) 42%,
+    color-mix(in srgb, var(--blob-2) 9%, transparent) 72%,
+    transparent 100%
+  );
+}
+
+.login-content::before {
+  content: '';
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  width: 50vw;
+  height: 50vw;
+  max-width: 700px;
+  max-height: 700px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--blob-3) 68%, transparent) 0%,
+    color-mix(in srgb, var(--blob-3) 32%, transparent) 42%,
+    color-mix(in srgb, var(--blob-3) 9%, transparent) 72%,
+    transparent 100%
+  );
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-content::after {
+  content: '';
+  position: absolute;
+  top: 10%;
+  right: 15%;
+  width: 35vw;
+  height: 35vw;
+  max-width: 500px;
+  max-height: 500px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--blob-4) 68%, transparent) 0%,
+    color-mix(in srgb, var(--blob-4) 32%, transparent) 42%,
+    color-mix(in srgb, var(--blob-4) 9%, transparent) 72%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-wrapper::before {
+  content: '';
+  position: absolute;
+  bottom: 5%;
+  left: 10%;
+  width: 35vw;
+  height: 35vw;
+  max-width: 500px;
+  max-height: 500px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--blob-5) 68%, transparent) 0%,
+    color-mix(in srgb, var(--blob-5) 32%, transparent) 42%,
+    color-mix(in srgb, var(--blob-5) 9%, transparent) 72%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-wrapper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--grid-color) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-color) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-app .ant-layout-content {
+  background: transparent;
+}
+
+.login-content {
+  position: relative;
+}
+
+.login-content > * {
+  position: relative;
+  z-index: 1;
+}
+
+.login-toolbar {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.login-toolbar-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 50%;
+  padding: 0;
+}
+
+.login-toolbar-btn .anticon {
+  font-size: 18px;
+}
+
+.login-wrapper {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.login-loading {
+  text-align: center;
+}
+
+.login-card {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  background: var(--bg-card);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  padding: 40px 32px 28px;
+  box-shadow: var(--shadow-card);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  z-index: 2;
+}
+
+.login-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.5),
+    rgba(255, 255, 255, 0) 40%,
+    rgba(99, 102, 241, 0.25) 80%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.login-app.is-dark .login-card::before {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.15),
+    rgba(255, 255, 255, 0) 40%,
+    rgba(59, 130, 246, 0.4) 80%
+  );
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 32px 20px 24px;
+  }
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.brand-name {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: var(--color-text);
+  background: linear-gradient(135deg, var(--color-accent), #1a0205);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.login-app.is-dark .brand-name {
+  background: linear-gradient(135deg, #ff3b4f, #8f0a1c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.brand-accent {
+  display: block;
+  width: 40px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-accent), #1a0205);
+}
+
+.login-app.is-dark .brand-accent {
+  background: linear-gradient(90deg, #ff3b4f, #8f0a1c);
+}
+
+.welcome {
+  text-align: center;
+  color: var(--color-text);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  min-height: 42px;
+  margin: 12px 0 28px;
+  letter-spacing: 0.3px;
+}
+
+.welcome b {
+  display: inline-block;
+  font-weight: inherit;
+}
+
+.login-form .ant-form-item-label > label {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.login-form input.ant-input:-webkit-autofill,
+.login-form input.ant-input:-webkit-autofill:hover,
+.login-form input.ant-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-text) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-card-solid) inset !important;
+  box-shadow: 0 0 0 1000px var(--bg-card-solid) inset !important;
+  transition:
+    background-color 9999s ease-in-out 0s,
+    color 9999s ease-in-out 0s;
+}
+
+.submit-row {
+  margin-bottom: 0;
+}
+
+.login-sponsor {
+  margin-top: 20px;
+}
