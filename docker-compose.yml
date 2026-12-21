@@ -1,5 +1,6 @@
 services:
   3xui:
+    image: ghcr.io/void-security-13/xray-panel:latest
     build:
       context: .
       dockerfile: ./Dockerfile
