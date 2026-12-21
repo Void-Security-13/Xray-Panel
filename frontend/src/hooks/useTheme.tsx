@@ -196,7 +196,12 @@ export function buildAntdThemeConfig(isDark: boolean, isUltra: boolean): ThemeCo
     return {
       ...SHARED_STYLE_CONFIG,
       algorithm: antdTheme.defaultAlgorithm,
-      token: { ...LIGHT_CONTRAST_TOKENS, colorPrimary: '#b80d24', colorInfo: '#b80d24', colorLink: '#b80d24' },
+      token: {
+        ...LIGHT_CONTRAST_TOKENS,
+        colorPrimary: '#b80d24',
+        colorInfo: '#b80d24',
+        colorLink: '#b80d24',
+      },
       components: {
         Statistic: STATISTIC_TOKENS,
         Button: LIGHT_BUTTON_TOKENS,
