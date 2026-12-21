@@ -17,7 +17,7 @@ describe('readyI18n page language', () => {
     ['subscription', 'subLang', 'fa-IR'],
     ['subscription', 'subLang', 'zh-TW'],
   ] as const)(
-    'sets the %s document language for %s=%s without setting direction',
+    'sets the %s document language for %s=%s and direction',
     async (scope, cookie, locale) => {
       vi.resetModules();
       document.cookie = `${cookie}=${locale}; path=/`;
@@ -26,7 +26,9 @@ describe('readyI18n page language', () => {
       await readyI18n(scope);
 
       expect(document.documentElement.lang).toBe(locale);
-      expect(document.documentElement.hasAttribute('dir')).toBe(false);
+      expect(document.documentElement.getAttribute('dir')).toBe(
+        ['fa-IR', 'ar-EG'].includes(locale) ? 'rtl' : 'ltr',
+      );
     },
   );
 
