@@ -1,23 +1,23 @@
 .api-docs-page.is-dark {
-  --sw-bg: #1f2026;
-  --sw-bg-soft: #25272e;
-  --sw-bg-input: #15161a;
-  --sw-bg-code: #0d0e12;
+  --sw-bg: #120a0b;
+  --sw-bg-soft: #1a0d10;
+  --sw-bg-input: #0b0506;
+  --sw-bg-code: #060203;
   --sw-border: rgba(255, 255, 255, 0.08);
   --sw-border-strong: rgba(255, 255, 255, 0.15);
   --sw-text: rgba(255, 255, 255, 0.88);
   --sw-text-muted: rgba(255, 255, 255, 0.6);
   --sw-text-dim: rgba(255, 255, 255, 0.45);
-  --sw-accent: #58a6ff;
+  --sw-accent: #ff4d5e;
   color-scheme: dark;
 }
 
 .api-docs-page.is-dark.is-ultra {
-  --sw-bg: #0a0a0d;
-  --sw-bg-soft: #131316;
-  --sw-bg-input: #050507;
+  --sw-bg: #070304;
+  --sw-bg-soft: #110809;
+  --sw-bg-input: #050203;
   --sw-bg-code: #000;
-  --sw-border: rgba(255, 255, 255, 0.06);
+  --sw-border: rgba(255, 60, 80, 0.14);
   --sw-border-strong: rgba(255, 255, 255, 0.12);
 }
 
@@ -149,7 +149,7 @@
 }
 
 .api-docs-page.is-dark .swagger-ui .highlight-code .copy-to-clipboard {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 60, 80, 0.14);
 }
 
 .api-docs-page.is-dark .swagger-ui input[type=text],
@@ -217,7 +217,7 @@
 }
 
 .api-docs-page.is-dark .swagger-ui section.models .model-container:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 60, 80, 0.10);
 }
 
 .api-docs-page.is-dark .swagger-ui .prop-type,
@@ -253,7 +253,7 @@
 }
 
 .api-docs-page.is-dark .swagger-ui .btn {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 60, 80, 0.14);
   color: var(--sw-text);
   border-color: var(--sw-border-strong);
   box-shadow: none;
@@ -265,12 +265,12 @@
 
 .api-docs-page.is-dark .swagger-ui .btn.execute {
   background: var(--sw-accent);
-  color: #0d1117;
+  color: #070304;
   border-color: var(--sw-accent);
 }
 
 .api-docs-page.is-dark .swagger-ui .btn.execute:hover {
-  background: #79b9ff;
+  background: #ff7a87;
 }
 
 .api-docs-page.is-dark .swagger-ui .btn.authorize {
@@ -305,7 +305,7 @@
 .api-docs-page.is-dark .swagger-ui .btn-clear,
 .api-docs-page.is-dark .swagger-ui .try-out__btn {
   color: var(--sw-text);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 60, 80, 0.14);
   border-color: var(--sw-border-strong);
 }
 
@@ -354,7 +354,7 @@
 }
 
 .api-docs-page.is-dark .swagger-ui a:hover {
-  color: #79b9ff;
+  color: #ff7a87;
 }
 
 .api-docs-page.is-dark .swagger-ui .info .title small {

@@ -1,10 +1,10 @@
 .login-app {
-  --bg-page: #eef2ff;
+  --bg-page: #fbeced;
   --bg-card: rgba(255, 255, 255, 0.72);
   --bg-card-solid: #ffffff;
   --color-text: rgba(0, 0, 0, 0.88);
   --color-text-subtle: rgba(0, 0, 0, 0.55);
-  --color-accent: #6366f1;
+  --color-accent: #b80d24;
   --color-border: rgba(255, 255, 255, 0.6);
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 18px 50px rgba(99, 102, 241, 0.18);
   --blob-1: rgba(99, 102, 241, 0.55);
@@ -18,41 +18,41 @@
   position: relative;
   min-height: 100vh;
   overflow: hidden;
-  background: linear-gradient(135deg, #eef2ff 0%, #fdf2f8 50%, #ecfeff 100%);
+  background: linear-gradient(135deg, #fbeced 0%, #f7f3f3 50%, #ffffff 100%);
 }
 
 .login-app.is-dark {
-  --bg-page: #0d1117;
-  --bg-card: rgba(28, 30, 36, 0.55);
-  --bg-card-solid: #1c1e22;
+  --bg-page: #070304;
+  --bg-card: rgba(30, 10, 14, 0.62);
+  --bg-card-solid: #140d0f;
   --color-text: rgba(255, 255, 255, 0.92);
   --color-text-subtle: rgba(255, 255, 255, 0.55);
-  --color-accent: #3b82f6;
+  --color-accent: #e0172f;
   --color-border: rgba(255, 255, 255, 0.10);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4), 0 20px 60px rgba(59, 130, 246, 0.22);
-  --blob-1: rgba(96, 165, 250, 0.42);
-  --blob-2: rgba(59, 130, 246, 0.42);
-  --blob-3: rgba(37, 99, 235, 0.35);
-  --blob-4: rgba(251, 146, 60, 0.18);
-  --blob-5: rgba(129, 140, 248, 0.30);
-  --grid-color: rgba(255, 255, 255, 0.04);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4), 0 20px 60px rgba(224, 23, 47, 0.24);
+  --blob-1: rgba(224, 23, 47, 0.42);
+  --blob-2: rgba(160, 8, 30, 0.46);
+  --blob-3: rgba(120, 0, 18, 0.40);
+  --blob-4: rgba(255, 60, 60, 0.14);
+  --blob-5: rgba(90, 0, 14, 0.38);
+  --grid-color: rgba(255, 60, 80, 0.10);
   --vignette: radial-gradient(ellipse at center, transparent 25%, rgba(0, 0, 0, 0.5) 100%);
-  background: radial-gradient(ellipse at 25% 20%, #152038 0%, #0d1117 60%);
+  background: radial-gradient(ellipse at 25% 20%, #2a060c 0%, #070304 60%);
 }
 
 .login-app.is-dark.is-ultra {
   --bg-page: #000;
-  --bg-card: rgba(15, 17, 28, 0.6);
-  --bg-card-solid: #101013;
-  --color-border: rgba(255, 255, 255, 0.06);
-  --blob-1: rgba(99, 102, 241, 0.30);
-  --blob-2: rgba(236, 72, 153, 0.22);
-  --blob-3: rgba(34, 211, 238, 0.20);
-  --blob-4: rgba(251, 146, 60, 0.15);
-  --blob-5: rgba(168, 85, 247, 0.25);
+  --bg-card: rgba(20, 5, 8, 0.66);
+  --bg-card-solid: #0f0708;
+  --color-border: rgba(255, 60, 80, 0.14);
+  --blob-1: rgba(224, 23, 47, 0.42);
+  --blob-2: rgba(160, 8, 30, 0.46);
+  --blob-3: rgba(120, 0, 18, 0.40);
+  --blob-4: rgba(255, 60, 60, 0.14);
+  --blob-5: rgba(90, 0, 14, 0.38);
   --grid-color: rgba(255, 255, 255, 0.025);
   --vignette: radial-gradient(ellipse at center, transparent 20%, rgba(0, 0, 0, 0.8) 100%);
-  background: radial-gradient(ellipse at 25% 20%, #0a0a1a 0%, #000 60%);
+  background: radial-gradient(ellipse at 25% 20%, #190306 0%, #000 60%);
 }
 
 .login-app::before,
@@ -301,14 +301,14 @@
   font-weight: 700;
   letter-spacing: 1.5px;
   color: var(--color-text);
-  background: linear-gradient(135deg, var(--color-accent), #ec4899);
+  background: linear-gradient(135deg, var(--color-accent), #1a0205);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .login-app.is-dark .brand-name {
-  background: linear-gradient(135deg, #60a5fa, #1d4ed8);
+  background: linear-gradient(135deg, #ff3b4f, #8f0a1c);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -319,11 +319,11 @@
   width: 40px;
   height: 3px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--color-accent), #ec4899);
+  background: linear-gradient(90deg, var(--color-accent), #1a0205);
 }
 
 .login-app.is-dark .brand-accent {
-  background: linear-gradient(90deg, #60a5fa, #1d4ed8);
+  background: linear-gradient(90deg, #ff3b4f, #8f0a1c);
 }
 
 .welcome {

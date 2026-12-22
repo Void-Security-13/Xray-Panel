@@ -16,7 +16,7 @@ export class CurTotal {
 
   get color(): string {
     const p = this.percent;
-    if (p < 80) return '#1677ff';
+    if (p < 80) return '#d0102a';
     if (p < 90) return '#faad14';
     return '#ff4d4f';
   }

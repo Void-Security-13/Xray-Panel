@@ -20,8 +20,8 @@
 .nodes-page.is-dark,
 .groups-page.is-dark,
 .api-docs-page.is-dark {
-  --bg-page: #1a1b1f;
-  --bg-card: #23252b;
+  --bg-page: #070304;
+  --bg-card: #120a0b;
 }
 
 .index-page.is-dark.is-ultra,
@@ -33,7 +33,7 @@
 .groups-page.is-dark.is-ultra,
 .api-docs-page.is-dark.is-ultra {
   --bg-page: #000;
-  --bg-card: #101013;
+  --bg-card: #0f0708;
 }
 
 .index-page .ant-layout,

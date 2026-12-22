@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Drawer, Layout, Menu } from 'antd';
+import { Drawer, Layout, Menu, Modal, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   ApiOutlined,
@@ -13,7 +13,6 @@ import {
   DashboardOutlined,
   DatabaseOutlined,
   GithubOutlined,
-  HeartOutlined,
   ImportOutlined,
   LogoutOutlined,
   MenuOutlined,
@@ -24,10 +23,12 @@ import {
   SettingOutlined,
   SunOutlined,
   SwapOutlined,
+  TelegramFilled,
   TagsOutlined,
   TeamOutlined,
   ToolOutlined,
   UploadOutlined,
+  WalletOutlined,
 } from '@ant-design/icons';
 
 import { HttpUtil } from '@/utils';
@@ -36,7 +37,7 @@ import { useAllSettings } from '@/api/queries/useAllSettings';
 import './AppSidebar.css';
 
 const SIDEBAR_COLLAPSED_KEY = 'isSidebarCollapsed';
-const DONATE_URL = 'https://donate.sanaei.dev/';
+const CHANNEL_URL = 'https://t.me/VoidSecurity13';
 const REPO_URL = 'https://github.com/MHSanaei/3x-ui';
 const LOGOUT_KEY = '__logout__';
 
@@ -66,15 +67,51 @@ function readCollapsed(): boolean {
 function DonateButton({ ariaLabel }: { ariaLabel: string }) {
   return (
     <a
-      href={DONATE_URL}
+      href={CHANNEL_URL}
       target="_blank"
       rel="noopener noreferrer"
       className="sidebar-donate"
       aria-label={ariaLabel}
       title={ariaLabel}
     >
-      <HeartOutlined />
+      <TelegramFilled />
     </a>
+  );
+}
+
+const WALLET_ADDRESS = 'TD4APpTtda8uSoUEc6cHurnmoAZ6f1g29k';
+
+function WalletButton() {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const fa = i18n.language === 'fa-IR';
+  const label = t('menu.donate');
+  return (
+    <>
+      <button
+        type="button"
+        className="sidebar-wallet"
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen(true)}
+      >
+        <WalletOutlined aria-hidden />
+      </button>
+      {open && (
+        <Modal open={open} title={label} footer={null} onCancel={() => setOpen(false)}>
+          <p>{fa ? 'ارز: ترون (TRX)' : 'Coin: TRON (TRX)'}</p>
+          <p>{fa ? 'شبکه: TRC20 (ترون)' : 'Network: TRC20 (TRON)'}</p>
+          <Typography.Paragraph copyable code dir="ltr">
+            {WALLET_ADDRESS}
+          </Typography.Paragraph>
+          <Typography.Text type="danger">
+            {fa
+              ? 'فقط روی شبکه‌ی TRC20 واریز کنید. واریز روی شبکه‌ی دیگر ممکن است برگشت‌پذیر نباشد.'
+              : 'Send only on the TRC20 network. Funds sent on another network may be lost.'}
+          </Typography.Text>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -245,11 +282,11 @@ export default function AppSidebar() {
       >
         <div className={`sider-brand${collapsed ? ' sider-brand-collapsed' : ''}`}>
           <div className="brand-block">
-            <span className="brand-text">{collapsed ? '3X' : '3X-UI'}</span>
+            <span className="brand-text">{collapsed ? 'V13' : 'Void Security 13'}</span>
           </div>
           {!collapsed && (
             <div className="brand-actions">
-              <DonateButton ariaLabel={t('menu.donate') || 'Donate'} />
+              <DonateButton ariaLabel="Telegram: VoidSecurity13" />
               <ThemeCycleButton
                 id="theme-cycle"
                 isDark={isDark}
@@ -280,6 +317,7 @@ export default function AppSidebar() {
         />
         <div className="sider-footer">
           <VersionBadge version={panelVersion} collapsed={collapsed} />
+          <WalletButton />
         </div>
       </Layout.Sider>
 
@@ -298,10 +336,10 @@ export default function AppSidebar() {
       >
         <div className="drawer-header">
           <div className="brand-block">
-            <span className="drawer-brand">3X-UI</span>
+            <span className="drawer-brand">Void Security 13</span>
           </div>
           <div className="drawer-header-actions">
-            <DonateButton ariaLabel={t('menu.donate') || 'Donate'} />
+            <DonateButton ariaLabel="Telegram: VoidSecurity13" />
             <ThemeCycleButton
               id="theme-cycle-drawer"
               isDark={isDark}
@@ -339,6 +377,7 @@ export default function AppSidebar() {
         />
         <div className="drawer-footer">
           <VersionBadge version={panelVersion} />
+          <WalletButton />
         </div>
       </Drawer>
 

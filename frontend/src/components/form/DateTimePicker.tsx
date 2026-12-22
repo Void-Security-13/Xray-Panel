@@ -18,28 +18,28 @@ interface DateTimePickerProps {
 }
 
 const LIGHT_THEME = {
-  primaryColor: '#1677ff',
+  primaryColor: '#d0102a',
   backgroundColor: '#ffffff',
   borderColor: '#d9d9d9',
-  hoverColor: 'rgba(22, 119, 255, 0.10)',
+  hoverColor: 'rgba(224, 23, 47, 0.10)',
   selectedTextColor: '#ffffff',
   textColor: 'rgba(0, 0, 0, 0.88)',
 };
 
 const DARK_THEME = {
-  primaryColor: '#1677ff',
-  backgroundColor: '#23252b',
+  primaryColor: '#d0102a',
+  backgroundColor: '#1a0d10',
   borderColor: 'rgba(255, 255, 255, 0.12)',
-  hoverColor: 'rgba(22, 119, 255, 0.18)',
+  hoverColor: 'rgba(224, 23, 47, 0.20)',
   selectedTextColor: '#ffffff',
   textColor: 'rgba(255, 255, 255, 0.88)',
 };
 
 const ULTRA_DARK_THEME = {
-  primaryColor: '#1677ff',
-  backgroundColor: '#101013',
+  primaryColor: '#d0102a',
+  backgroundColor: '#0f0708',
   borderColor: 'rgba(255, 255, 255, 0.08)',
-  hoverColor: 'rgba(22, 119, 255, 0.16)',
+  hoverColor: 'rgba(224, 23, 47, 0.18)',
   selectedTextColor: '#ffffff',
   textColor: 'rgba(255, 255, 255, 0.88)',
 };

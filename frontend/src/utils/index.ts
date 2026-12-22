@@ -770,7 +770,7 @@ export class ColorUtils {
   }
 
   static userExpiryColor(threshold: number, client: ExpiryClient, isDark: boolean = false): string {
-    if (!client.enable) return isDark ? '#2c3950' : '#bcbcbc';
+    if (!client.enable) return isDark ? '#4a2028' : '#bcbcbc';
     const now = new Date().getTime();
     const expiry = client.expiryTime;
     switch (true) {

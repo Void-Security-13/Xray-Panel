@@ -20,7 +20,7 @@ export interface TrafficDisplay {
 
 const DISABLED_STROKE = {
   light: '#bcbcbc',
-  dark: 'rgb(72, 84, 105)',
+  dark: 'rgb(96, 46, 54)',
 } as const;
 
 const UNLIMITED_STROKE = '#722ed1';

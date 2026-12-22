@@ -14,8 +14,8 @@
 }
 
 .log-container {
-  --log-stamp: #3c89e8;
-  --log-debug: #3c89e8;
+  --log-stamp: #d9596a;
+  --log-debug: #d9596a;
   --log-info: #008771;
   --log-notice: #008771;
   --log-warning: #f37b24;

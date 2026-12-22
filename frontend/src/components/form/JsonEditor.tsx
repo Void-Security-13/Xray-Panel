@@ -60,17 +60,17 @@ function buildDarkTheme({ bg, panelBg, activeBg, border, selection }: DarkPalett
 }
 
 const darkTheme = buildDarkTheme({
-  bg: '#1e1e1e',
-  panelBg: '#2d2d30',
-  activeBg: '#252526',
-  border: '#3a3a3c',
-  selection: '#3a3a3c',
+  bg: '#120a0b',
+  panelBg: '#22131a',
+  activeBg: '#1a0d10',
+  border: '#3d1a20',
+  selection: '#3d1a20',
 });
 
 const ultraDarkTheme = buildDarkTheme({
   bg: '#0a0a0a',
-  panelBg: '#141414',
-  activeBg: '#141414',
+  panelBg: '#0f0708',
+  activeBg: '#0f0708',
   border: '#1f1f1f',
   selection: '#2a2a2a',
 });

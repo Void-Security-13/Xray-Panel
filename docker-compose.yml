@@ -1,5 +1,6 @@
 services:
   3xui:
+    image: ghcr.io/void-security-13/xray-panel:3.3.1
     build:
       context: .
       dockerfile: ./Dockerfile
@@ -15,18 +16,20 @@ services:
     volumes:
       - $PWD/db/:/etc/x-ui/
       - $PWD/cert/:/root/cert/
+      - $PWD/acme/:/root/.acme.sh/
     environment:
       XRAY_VMESS_AEAD_FORCED: "false"
       XUI_ENABLE_FAIL2BAN: "true"
       # XUI_INIT_WEB_BASE_PATH: "/"
       # To use PostgreSQL instead of the default SQLite, run:
       #   docker compose --profile postgres up -d
-      # and uncomment the two lines below.
+      # uncomment the two lines below and the postgres "ports" lines.
       # XUI_DB_TYPE: "postgres"
-      # XUI_DB_DSN: "postgres://xui:xui@postgres:5432/xui?sslmode=disable"
+      # XUI_DB_DSN: "postgres://xui:xui@127.0.0.1:5432/xui?sslmode=disable"
     tty: true
-    ports:
-      - "2053:2053"
+    # Host networking: every inbound, panel and ACME port is reachable without
+    # publishing it, and the host firewall (ufw) is what opens or closes them.
+    network_mode: host
     restart: unless-stopped
 
   postgres:
@@ -39,4 +42,6 @@ services:
       POSTGRES_DB: xui
     volumes:
       - $PWD/pgdata/:/var/lib/postgresql/data
+    # ports:
+    #   - "127.0.0.1:5432:5432"
     restart: unless-stopped

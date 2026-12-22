@@ -29,50 +29,56 @@ const initialUltra = readBool(STORAGE_ULTRA, false);
 applyDom(initialDark, initialUltra);
 
 const DARK_TOKENS = {
-  colorBgBase: '#1a1b1f',
-  colorBgLayout: '#1a1b1f',
-  colorBgContainer: '#23252b',
+  colorPrimary: '#e0172f',
+  colorInfo: '#e0172f',
+  colorLink: '#ff4d5e',
+  colorBgBase: '#070304',
+  colorBgLayout: '#070304',
+  colorBgContainer: '#120a0b',
   colorBgElevated: '#2d2f37',
 };
 const ULTRA_DARK_TOKENS = {
+  colorPrimary: '#e0172f',
+  colorInfo: '#e0172f',
+  colorLink: '#ff4d5e',
   colorBgBase: '#000',
   colorBgLayout: '#000',
-  colorBgContainer: '#101013',
+  colorBgContainer: '#0f0708',
   colorBgElevated: '#1a1a1e',
 };
 const DARK_LAYOUT_TOKENS = {
-  bodyBg: '#1a1b1f',
-  headerBg: '#15161a',
+  bodyBg: '#070304',
+  headerBg: '#040102',
   headerColor: '#ffffff',
-  footerBg: '#1a1b1f',
-  siderBg: '#15161a',
-  triggerBg: '#23252b',
+  footerBg: '#070304',
+  siderBg: '#040102',
+  triggerBg: '#120a0b',
   triggerColor: '#ffffff',
 };
 const ULTRA_DARK_LAYOUT_TOKENS = {
   bodyBg: '#000',
-  headerBg: '#050507',
+  headerBg: '#050203',
   headerColor: '#ffffff',
   footerBg: '#000',
-  siderBg: '#050507',
+  siderBg: '#050203',
   triggerBg: '#1a1a1e',
   triggerColor: '#ffffff',
 };
 const DARK_MENU_TOKENS = {
-  darkItemBg: '#15161a',
-  darkSubMenuItemBg: '#1a1b1f',
-  darkPopupBg: '#23252b',
+  darkItemBg: '#040102',
+  darkSubMenuItemBg: '#070304',
+  darkPopupBg: '#120a0b',
 };
 const ULTRA_DARK_MENU_TOKENS = {
-  darkItemBg: '#050507',
+  darkItemBg: '#050203',
   darkSubMenuItemBg: '#000',
-  darkPopupBg: '#101013',
+  darkPopupBg: '#0f0708',
 };
 const DARK_CARD_TOKENS = {
-  colorBorderSecondary: 'rgba(255, 255, 255, 0.06)',
+  colorBorderSecondary: 'rgba(255, 60, 80, 0.14)',
 };
 const ULTRA_DARK_CARD_TOKENS = {
-  colorBorderSecondary: 'rgba(255, 255, 255, 0.04)',
+  colorBorderSecondary: 'rgba(255, 60, 80, 0.10)',
 };
 const STATISTIC_TOKENS = {
   contentFontSize: 17,
@@ -83,6 +89,7 @@ export function buildAntdThemeConfig(isDark: boolean, isUltra: boolean): ThemeCo
   if (!isDark) {
     return {
       algorithm: antdTheme.defaultAlgorithm,
+      token: { colorPrimary: '#b80d24', colorInfo: '#b80d24', colorLink: '#b80d24' },
       components: {
         Statistic: STATISTIC_TOKENS,
       },

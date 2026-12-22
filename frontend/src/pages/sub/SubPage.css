@@ -6,13 +6,13 @@
 }
 
 .subscription-page.is-dark {
-  --bg-page: #1a1b1f;
-  --bg-card: #23252b;
+  --bg-page: #070304;
+  --bg-card: #1a0d10;
 }
 
 .subscription-page.is-dark.is-ultra {
   --bg-page: #000;
-  --bg-card: #101013;
+  --bg-card: #0f0708;
 }
 
 .subscription-page .ant-layout,
