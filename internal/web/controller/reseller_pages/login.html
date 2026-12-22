@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Void Security 13</title>
+<style>
+body{margin:0;padding:16px;background:#050505;color:#eee;font-family:system-ui,sans-serif}
+main{max-width:520px;margin:auto}
+h1{color:#e11d2e;font-size:20px}
+.card{background:#111;border:1px solid #5a0f16;border-radius:10px;padding:14px;margin-bottom:12px}
+input{box-sizing:border-box;width:100%;padding:10px;margin:6px 0;background:#000;color:#eee;border:1px solid #5a0f16;border-radius:8px}
+input[type=checkbox]{width:auto;margin-inline-end:8px}
+button{padding:10px 16px;margin:4px 0;background:#b3121f;color:#fff;border:0;border-radius:8px}
+label{display:block;margin:6px 0}
+#msg{color:#ff6b75;min-height:1.4em}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Void Security 13 — پنل نمایندگی</h1>
+<div id="msg"></div>
+<form id="login" class="card" hidden>
+<input id="username" placeholder="نام کاربری" autocomplete="username" dir="ltr" required>
+<input id="password" type="password" placeholder="رمز عبور" autocomplete="current-password" dir="ltr" required>
+<button>ورود</button>
+</form>
+<div id="panel" hidden>
+<div id="info" class="card"></div>
+<button id="logout">خروج</button>
+</div>
+</main>
+<script nonce="__NONCE__">
+
+const $ = (id) => document.getElementById(id);
+const GB = 1024 ** 3;
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+async function post(url, body) {
+  const token = (await (await fetch('../csrf-token', {cache: 'no-store'})).json()).obj;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) return {success: false, msg: 'خطا ' + res.status};
+  return res.json();
+}
+
+async function load() {
+  const res = await fetch('me', {cache: 'no-store'});
+  $('login').hidden = res.ok;
+  $('panel').hidden = !res.ok;
+  if (!res.ok) return;
+  const {account, active, inbounds} = (await res.json()).obj;
+  const rows = [
+    'نماینده: ' + account.username,
+    'وضعیت: ' + (active ? 'فعال' : 'تمام شده'),
+    'حجم کل: ' + (account.quotaBytes ? (account.quotaBytes / GB).toFixed(1) + ' GB' : 'نامحدود'),
+    'انقضا: ' + (account.expiryMs ? new Date(account.expiryMs).toLocaleDateString('fa-IR') : 'ندارد'),
+    'اینباندهای مجاز: ' + inbounds.map((i) => i.remark || i.port).join('، '),
+    'ساخت کاربر در مرحله‌ی بعد اضافه می‌شود.',
+  ];
+  $('info').replaceChildren(...rows.map((text) => el('p', text)));
+}
+$('login').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const res = await post('login', {username: $('username').value, password: $('password').value});
+  $('msg').textContent = res.success ? '' : 'نام کاربری یا رمز اشتباه است';
+  $('password').value = '';
+  load();
+});
+$('logout').addEventListener('click', async () => {
+  await post('logout');
+  load();
+});
+load();
+</script>
+</body>
+</html>
