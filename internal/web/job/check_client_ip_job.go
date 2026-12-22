@@ -214,7 +214,7 @@ func (j *CheckClientIpJob) processLogFile(enforce bool) bool {
 		if len(emailMatches) < 2 {
 			continue
 		}
-		email := emailMatches[1]
+		email := xray.BaseEmail(emailMatches[1])
 
 		// Extract timestamp from log line
 		var timestamp int64

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
@@ -294,6 +295,15 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		logger.Warning("read panelOutbound setting failed:", err)
 	} else if egressTag != "" {
 		injectPanelEgress(xrayConfig, egressTag)
+	}
+
+	// Last, so everything above still sees the real client names.
+	percents, err := multiplierTags(database.GetDB())
+	if err != nil {
+		return nil, err
+	}
+	if err := xrayConfig.ApplyMultipliers(percents); err != nil {
+		return nil, err
 	}
 
 	return xrayConfig, nil

@@ -228,6 +228,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	s.panel = controller.NewXUIController(g)
 	g.GET("/panel/api/openapi.json", controller.ServeOpenAPISpec)
 	s.api = controller.NewAPIController(g)
+	controller.NewResellerController(g)
 
 	// Initialize WebSocket hub
 	s.wsHub = websocket.NewHub()
@@ -286,6 +287,7 @@ func (s *Server) startTask(restartXray bool) {
 
 	// check client ips from log file every 10 sec
 	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())
+	s.cron.AddJob("@every 30s", job.NewResellerJob())
 
 	s.cron.AddJob("@every 5s", job.NewNodeHeartbeatJob())
 

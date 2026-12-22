@@ -74,6 +74,9 @@ func initModels() error {
 		&model.NodeClientTraffic{},
 		&model.ClientGlobalTraffic{},
 		&model.OutboundSubscription{},
+		&model.Reseller{},
+		&model.ResellerClient{},
+		&model.InboundMultiplier{},
 	}
 	for _, mdl := range models {
 		if err := db.AutoMigrate(mdl); err != nil {

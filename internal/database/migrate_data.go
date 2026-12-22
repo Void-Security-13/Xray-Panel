@@ -50,6 +50,9 @@ func migrationModels() []any {
 		&model.InboundFallback{},
 		&model.NodeClientTraffic{},
 		&model.OutboundSubscription{},
+		&model.Reseller{},
+		&model.ResellerClient{},
+		&model.InboundMultiplier{},
 	}
 }
 
