@@ -1,5 +1,5 @@
 // Package reseller holds the quota rules for reseller accounts.
-// It is not wired into the panel yet.
+// Resellers can sign in; creating and cutting off their clients is not built yet.
 package reseller
 
 import (
