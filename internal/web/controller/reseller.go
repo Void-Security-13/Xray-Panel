@@ -12,6 +12,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
 
 	"github.com/gin-gonic/gin"
@@ -45,6 +46,11 @@ func NewResellerController(g *gin.RouterGroup) {
 	r.GET("/admin", base.checkLogin, func(c *gin.Context) { servePage(c, resellerAdminPage) })
 	admin := r.Group("/admin/api", base.checkLogin, csrf)
 	admin.GET("/list", resellerList)
+	admin.GET("/multipliers", func(c *gin.Context) {
+		rows, err := service.ListInboundFactors()
+		reply(c, rows, err)
+	})
+	admin.POST("/multipliers", limit, clients.setMultiplier)
 	admin.POST("/add", limit, resellerAdd)
 	admin.POST("/update/:id", limit, resellerUpdate)
 	admin.POST("/del/:id", clients.deleteReseller)

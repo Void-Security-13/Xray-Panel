@@ -14,9 +14,8 @@ type Reseller struct {
 	LoginEpoch      int64  `json:"-" gorm:"default:0"`
 }
 
-// ResellerClient marks a client as created by a reseller. The client is matched
-// by record id and creation time, so a later client with a reused name or id is
-// never taken over.
+// ResellerClient marks a reseller's client, matched by record id and creation
+// time so a later client reusing the name or id is never taken over.
 type ResellerClient struct {
 	Id              int   `json:"id" gorm:"primaryKey;autoIncrement"`
 	ResellerId      int   `json:"-" gorm:"index;not null"`
@@ -24,4 +23,10 @@ type ResellerClient struct {
 	RecordCreatedAt int64 `json:"-"`
 	SeenBytes       int64 `json:"-"`
 	Suspended       bool  `json:"suspended"`
+}
+
+// InboundMultiplier counts an inbound's client traffic at Percent of its size.
+type InboundMultiplier struct {
+	InboundId int `json:"inboundId" gorm:"primaryKey;autoIncrement:false"`
+	Percent   int `json:"percent" gorm:"not null"`
 }

@@ -36,6 +36,11 @@ label{display:block;margin:6px 0}
 <button type="button" id="cancel" hidden>انصراف</button>
 </form>
 <div id="list"></div>
+<div class="card">
+<b>ضریب اینباند</b>
+<p>۲ یعنی هر ۱ گیگ مصرف، ۲ گیگ حساب می‌شود. با ذخیره، Xray ری‌استارت می‌شود.</p>
+<div id="factors"></div>
+</div>
 </main>
 <script nonce="__NONCE__">
 
@@ -124,8 +129,32 @@ $('form').addEventListener('submit', async (event) => {
   $('msg').textContent = res.success ? 'ذخیره شد' : res.msg;
   if (res.success) { reset(); load(); }
 });
+async function loadFactors() {
+  const res = await fetch('admin/api/multipliers', {cache: 'no-store'});
+  if (!res.ok) return;
+  const rows = (await res.json()).obj || [];
+  $('factors').replaceChildren(...rows.map((i) => {
+    const box = el('div');
+    const input = el('input');
+    input.type = 'number';
+    input.min = 0.1;
+    input.max = 10;
+    input.step = 'any';
+    input.value = i.percent / 100;
+    const save = el('button', 'ذخیره‌ی ضریب');
+    save.addEventListener('click', async () => {
+      const data = await post('admin/api/multipliers', {inboundId: i.id, percent: Math.round(Number(input.value) * 100)});
+      $('msg').textContent = data.success ? 'ضریب ذخیره شد' : data.msg;
+      window.scrollTo(0, 0);
+      loadFactors();
+    });
+    box.append(el('p', (i.remark || 'inbound') + ' : ' + i.port), input, save);
+    return box;
+  }));
+}
 $('cancel').addEventListener('click', reset);
 load();
+loadFactors();
 </script>
 </body>
 </html>
