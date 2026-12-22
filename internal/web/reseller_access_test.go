@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,7 +16,7 @@ import (
 // A signed-in reseller must reach nothing that belongs to the administrator.
 func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 	engine := newTestEngine(t)
-	inbound := &model.Inbound{Tag: "reseller-test", Port: 23456, Protocol: model.VLESS}
+	inbound := &model.Inbound{Tag: "reseller-test", Port: 23456, Protocol: model.VLESS, Settings: `{"clients":[]}`, StreamSettings: `{"network":"tcp","security":"none"}`}
 	if err := database.GetDB().Create(inbound).Error; err != nil {
 		t.Fatalf("create inbound: %v", err)
 	}
@@ -62,6 +63,27 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 		if code := call(http.MethodGet, path, "", "").Code; code != http.StatusUnauthorized {
 			t.Errorf("%s = %d, want 401", path, code)
 		}
+	}
+
+	// The session changed at login, so the token did too.
+	if err := json.Unmarshal(call(http.MethodGet, "/csrf-token", "", "").Body.Bytes(), &csrf); err != nil {
+		t.Fatalf("csrf token: %v", err)
+	}
+	body := fmt.Sprintf(`{"name":"bob","totalBytes":1000,"days":3,"inbounds":[%d]}`, inbound.Id)
+	if got := call(http.MethodPost, "/reseller/clients/add", body, csrf.Obj).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("add client: %s", got)
+	}
+	owned, err := reseller.Clients(row.Id)
+	if err != nil || len(owned) != 1 || owned[0].Email != "bob" || owned[0].TotalBytes != 1000 {
+		t.Fatalf("owned = %+v, %v", owned, err)
+	}
+	other := `{"name":"eve","inbounds":[999999]}`
+	if got := call(http.MethodPost, "/reseller/clients/add", other, csrf.Obj).Body.String(); !strings.Contains(got, `"success":false`) {
+		t.Errorf("forbidden inbound accepted: %s", got)
+	}
+	del := fmt.Sprintf("/reseller/clients/del/%d", owned[0].Id)
+	if got := call(http.MethodPost, del, "", csrf.Obj).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("delete client: %s", got)
 	}
 
 	if err := reseller.Update(row.Id, reseller.Input{Username: "seller1", AllowedInbounds: []int{inbound.Id}}); err != nil {

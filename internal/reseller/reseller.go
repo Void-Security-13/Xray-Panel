@@ -1,5 +1,5 @@
 // Package reseller holds the quota rules for reseller accounts.
-// Resellers can sign in; creating and cutting off their clients is not built yet.
+// The panel job in web/job counts their usage and switches their clients off.
 package reseller
 
 import (

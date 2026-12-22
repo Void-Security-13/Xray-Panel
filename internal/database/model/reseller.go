@@ -13,3 +13,15 @@ type Reseller struct {
 	AllowedInbounds []int  `json:"allowedInbounds" gorm:"serializer:json"`
 	LoginEpoch      int64  `json:"-" gorm:"default:0"`
 }
+
+// ResellerClient marks a client as created by a reseller. The client is matched
+// by record id and creation time, so a later client with a reused name or id is
+// never taken over.
+type ResellerClient struct {
+	Id              int   `json:"id" gorm:"primaryKey;autoIncrement"`
+	ResellerId      int   `json:"-" gorm:"index;not null"`
+	RecordId        int   `json:"-" gorm:"uniqueIndex;not null"`
+	RecordCreatedAt int64 `json:"-"`
+	SeenBytes       int64 `json:"-"`
+	Suspended       bool  `json:"suspended"`
+}
