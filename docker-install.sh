@@ -41,7 +41,8 @@ main() {
   if docker compose pull 3xui; then docker compose up -d --no-build
   else docker compose up -d --build
   fi
-  echo "Done. Open port 2053 and change admin/admin now."
+  printf '#!/bin/sh\nexec docker exec -it 3xui_app x-ui "$@"\n' > /usr/local/bin/void && chmod +x /usr/local/bin/void
+  echo "Done. Open port 2053. Type void to set your login."
 }
 
 main </dev/null
