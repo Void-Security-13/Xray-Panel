@@ -17,7 +17,7 @@ import (
 // A signed-in reseller must reach nothing that belongs to the administrator.
 func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 	engine := newTestEngine(t)
-	inbound := &model.Inbound{Tag: "reseller-test", Port: 23456, Protocol: model.VLESS, Settings: `{"clients":[]}`, StreamSettings: `{"network":"tcp","security":"none"}`}
+	inbound := &model.Inbound{Tag: "reseller-test", Enable: true, Port: 23456, Protocol: model.VLESS, Settings: `{"clients":[]}`, StreamSettings: `{"network":"tcp","security":"none"}`}
 	if err := database.GetDB().Create(inbound).Error; err != nil {
 		t.Fatalf("create inbound: %v", err)
 	}
