@@ -13,7 +13,7 @@ import (
 
 // The core counts traffic per user name only, so a user on an inbound with a traffic
 // multiplier is served under an alias that carries the percentage.
-var aliasPattern = regexp.MustCompile(`^(.+)~vx([0-9]{2,4})$`)
+var aliasPattern = regexp.MustCompile(`^(.+)~vx([0-9]+)$`)
 
 var tagPercents atomic.Pointer[map[string]int]
 

@@ -35,10 +35,11 @@ func ListInboundFactors() ([]InboundFactor, error) {
 	return inboundFactors(database.GetDB())
 }
 
-// SetInboundMultiplier stores percent (10 to 1000) for one inbound.
+// SetInboundMultiplier stores percent for one inbound; the cap only keeps
+// bytes*percent from overflowing int64.
 func SetInboundMultiplier(inboundID, percent int) error {
-	if percent < 10 || percent > 1000 {
-		return common.NewError("multiplier must be between 0.1 and 10")
+	if percent < 1 || percent > 1_000_000 {
+		return common.NewError("multiplier must be between 0.01 and 10000")
 	}
 	rows, err := ListInboundFactors()
 	if err != nil {

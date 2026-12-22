@@ -38,3 +38,12 @@ func TestMultiplierAliasesAndCounting(t *testing.T) {
 		t.Fatalf("counted = %+v", counted)
 	}
 }
+
+// Any multiplier the panel accepts must be read back from its alias, not only 2 to 4 digits.
+func TestMultiplierAliasRoundTripsOutsideTwoToFourDigits(t *testing.T) {
+	for _, percent := range []int{5, 175, 15000} {
+		if name, got := SplitAlias(alias("ali", percent)); name != "ali" || got != percent {
+			t.Errorf("percent %d read back as %q %d", percent, name, got)
+		}
+	}
+}
