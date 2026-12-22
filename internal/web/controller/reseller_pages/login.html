@@ -96,6 +96,11 @@ async function loadClients() {
     const card = el('div', undefined, 'card');
     const links = el('button', 'لینک‌ها');
     const remove = el('button', 'حذف');
+    const unbind = el('button', 'آزاد کردن دستگاه‌ها');
+    unbind.addEventListener('click', async () => {
+      const data = await post('clients/reset/' + c.id);
+      $('msg').textContent = data.success ? 'دستگاه‌ها آزاد شدند' : data.msg;
+    });
     const out = el('div');
     links.addEventListener('click', async () => {
       const data = await (await fetch('clients/links/' + c.id, {cache: 'no-store'})).json();
@@ -117,7 +122,7 @@ async function loadClients() {
     });
     const usage = (c.usedBytes / GB).toFixed(2) + ' / ' + (c.totalBytes ? (c.totalBytes / GB).toFixed(1) + ' GB' : 'نامحدود');
     const expiry = c.expiryMs > 0 ? new Date(c.expiryMs).toLocaleDateString('fa-IR') : 'بدون انقضا';
-    card.append(el('p', c.email + (c.enable ? '' : ' (قطع)')), el('p', usage + ' — ' + expiry), links, ' ', remove, out);
+    card.append(el('p', c.email + (c.enable ? '' : ' (قطع)')), el('p', usage + ' — ' + expiry), links, ' ', unbind, ' ', remove, out);
     return card;
   }));
 }

@@ -53,6 +53,7 @@ func migrationModels() []any {
 		&model.Reseller{},
 		&model.ResellerClient{},
 		&model.InboundMultiplier{},
+		&model.ClientDevice{},
 	}
 }
 

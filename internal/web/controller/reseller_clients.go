@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/device"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -129,6 +130,34 @@ func (a *resellerClients) del(c *gin.Context) {
 	a.changed(needRestart)
 	if err == nil {
 		err = reseller.Drop(client.Id)
+	}
+	reply(c, nil, err)
+}
+
+func (a *resellerClients) resetDevices(c *gin.Context) {
+	row := a.signedIn(c)
+	if row == nil {
+		return
+	}
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	client, err := reseller.Owned(row.Id, id)
+	if err == nil {
+		err = device.Reset(client.Email)
+	}
+	reply(c, nil, err)
+}
+
+func resetAnyDevices(c *gin.Context) {
+	var form struct {
+		Email string `json:"email"`
+	}
+	err := c.ShouldBindJSON(&form)
+	if err == nil {
+		err = device.Reset(form.Email)
 	}
 	reply(c, nil, err)
 }

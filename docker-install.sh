@@ -69,8 +69,17 @@ main() {
   if [ ! -f db/x-ui.db ]; then
     USERNAME=$(random 10); PASSWORD=$(random 16); BASE=$(random 16)
     xui setting -username "$USERNAME" -password "$PASSWORD" -webBasePath "/$BASE/" -port "${PORT:-2053}"
-    IP=$(curl -4 -s -m 10 https://ifconfig.me || echo SERVER_IP)
-    LOGIN="URL:      http://$IP:${PORT:-2053}/$BASE/
+    SCHEME=http
+    HOST=$(curl -4 -s -m 10 https://ifconfig.me || echo SERVER_IP)
+    for crt in cert/*/fullchain.pem; do
+      [ -f "$crt" ] && [ -f "${crt%/*}/privkey.pem" ] || continue
+      NAME=$(basename "${crt%/*}")
+      xui cert -webCert "/root/cert/$NAME/fullchain.pem" -webCertKey "/root/cert/$NAME/privkey.pem"
+      SCHEME=https
+      if [ "$NAME" != ip ]; then HOST=$NAME; fi
+      break
+    done
+    LOGIN="URL:      $SCHEME://$HOST:${PORT:-2053}/$BASE/
 Username: $USERNAME
 Password: $PASSWORD"
   elif [ -n "$PORT" ]; then

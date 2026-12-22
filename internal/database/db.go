@@ -77,6 +77,7 @@ func initModels() error {
 		&model.Reseller{},
 		&model.ResellerClient{},
 		&model.InboundMultiplier{},
+		&model.ClientDevice{},
 	}
 	for _, mdl := range models {
 		if err := db.AutoMigrate(mdl); err != nil {

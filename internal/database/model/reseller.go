@@ -30,3 +30,11 @@ type InboundMultiplier struct {
 	InboundId int `json:"inboundId" gorm:"primaryKey;autoIncrement:false"`
 	Percent   int `json:"percent" gorm:"not null"`
 }
+
+// ClientDevice is one app install (x-hwid) that fetched a subscription.
+type ClientDevice struct {
+	Id        int    `gorm:"primaryKey;autoIncrement"`
+	SubId     string `gorm:"uniqueIndex:idx_client_device;not null"`
+	Hwid      string `gorm:"uniqueIndex:idx_client_device;not null"`
+	CreatedAt int64  `gorm:"autoCreateTime:milli"`
+}

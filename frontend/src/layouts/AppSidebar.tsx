@@ -23,7 +23,7 @@ import {
   SettingOutlined,
   SunOutlined,
   SwapOutlined,
-  TelegramFilled,
+  SendOutlined,
   TagsOutlined,
   TeamOutlined,
   ToolOutlined,
@@ -74,7 +74,7 @@ function DonateButton({ ariaLabel }: { ariaLabel: string }) {
       aria-label={ariaLabel}
       title={ariaLabel}
     >
-      <TelegramFilled />
+      <SendOutlined />
     </a>
   );
 }

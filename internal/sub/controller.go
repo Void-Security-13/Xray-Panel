@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/mhsanaei/3x-ui/v3/internal/device"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
@@ -30,6 +31,19 @@ func writeSubError(c *gin.Context, err error) {
 		return
 	}
 	c.Status(http.StatusInternalServerError)
+}
+
+// allowDevice answers 403 to an install past the client's device limit.
+func allowDevice(c *gin.Context, subId string) bool {
+	ok, err := device.Allow(subId, c.GetHeader("X-Hwid"))
+	if err != nil {
+		writeSubError(c, err)
+		return false
+	}
+	if !ok {
+		c.Status(http.StatusForbidden)
+	}
+	return ok
 }
 
 // cachedSubTemplate holds a parsed custom subscription template together with
@@ -136,6 +150,9 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 // subs handles HTTP requests for subscription links, returning either HTML page or base64-encoded subscription data.
 func (a *SUBController) subs(c *gin.Context) {
 	subId := c.Param("subid")
+	if !allowDevice(c, subId) {
+		return
+	}
 	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
 	subs, emails, lastOnline, traffic, err := a.subService.GetSubs(subId, host)
 	if err != nil || len(subs) == 0 {
@@ -342,6 +359,9 @@ func (a *SUBController) loadSubTemplate(themeDir string) (*template.Template, er
 // subJsons handles HTTP requests for JSON subscription configurations.
 func (a *SUBController) subJsons(c *gin.Context) {
 	subId := c.Param("subid")
+	if !allowDevice(c, subId) {
+		return
+	}
 	scheme, host, hostWithPort, _ := a.subService.ResolveRequest(c)
 	jsonSub, header, err := a.subJsonService.GetJson(subId, host)
 	if err != nil || len(jsonSub) == 0 {
@@ -359,6 +379,9 @@ func (a *SUBController) subJsons(c *gin.Context) {
 
 func (a *SUBController) subClashs(c *gin.Context) {
 	subId := c.Param("subid")
+	if !allowDevice(c, subId) {
+		return
+	}
 	scheme, host, hostWithPort, _ := a.subService.ResolveRequest(c)
 	clashSub, header, err := a.subClashService.GetClash(subId, host)
 	if err != nil || len(clashSub) == 0 {

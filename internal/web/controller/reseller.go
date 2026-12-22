@@ -41,6 +41,7 @@ func NewResellerController(g *gin.RouterGroup) {
 	r.GET("/clients/links/:id", clients.links)
 	r.POST("/clients/add", limit, csrf, clients.add)
 	r.POST("/clients/del/:id", csrf, clients.del)
+	r.POST("/clients/reset/:id", csrf, clients.resetDevices)
 
 	base := &BaseController{}
 	r.GET("/admin", base.checkLogin, func(c *gin.Context) { servePage(c, resellerAdminPage) })
@@ -52,6 +53,7 @@ func NewResellerController(g *gin.RouterGroup) {
 	})
 	admin.POST("/multipliers", limit, clients.setMultiplier)
 	admin.POST("/add", limit, resellerAdd)
+	admin.POST("/devices/reset", limit, resetAnyDevices)
 	admin.POST("/update/:id", limit, resellerUpdate)
 	admin.POST("/del/:id", clients.deleteReseller)
 }
