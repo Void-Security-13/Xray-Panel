@@ -26,6 +26,22 @@ install_docker() {
   fi
 }
 
+# The script is usually piped into sh, so the answer comes from the terminal itself.
+ask_port() {
+  PORT=""
+  (: </dev/tty) 2>/dev/null || return 0
+  while :; do
+    printf 'Panel port [Enter = default 2053, or keep the current one]: ' >/dev/tty
+    read -r PORT </dev/tty || PORT=""
+    case $PORT in
+      "") return 0 ;;
+      *[!0-9]* | 0* | ??????*) ;;
+      *) [ "$PORT" -le 65535 ] && return 0 ;;
+    esac
+    echo "Enter a number from 1 to 65535." >/dev/tty
+  done
+}
+
 main() {
   [ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
   has git && has curl || pkg git curl ca-certificates
@@ -38,11 +54,15 @@ main() {
   else git clone https://github.com/Void-Security-13/Xray-Panel.git "$DIR"
   fi
   cd "$DIR"
-  if docker compose pull 3xui; then docker compose up -d --no-build
-  else docker compose up -d --build
+  ask_port
+  docker compose pull 3xui || docker compose build 3xui
+  if [ -n "$PORT" ]; then
+    docker compose stop 3xui
+    docker compose run --rm --no-deps --entrypoint /app/x-ui 3xui setting -port "$PORT"
   fi
+  docker compose up -d --no-build
   printf '#!/bin/sh\nexec docker exec -it 3xui_app x-ui "$@"\n' > /usr/local/bin/void && chmod +x /usr/local/bin/void
-  echo "Done. Open port 2053. Type void to set your login."
+  echo "Done. Panel port: ${PORT:-2053 unless you changed it before}. Type void to set your login."
 }
 
 main </dev/null

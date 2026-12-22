@@ -16,7 +16,7 @@ services:
     #
     # AmneziaWG works in this image: it runs embedded in the panel process
     # (amneziawg-go over a gVisor userspace netstack), so it needs no kernel
-    # module and no host tooling. Publish its UDP listen port to use it.
+    # module and no host tooling.
     cap_add:
       - NET_ADMIN
       - NET_RAW
@@ -39,16 +39,16 @@ services:
       # GOMEMLIMIT: "400MiB"         # Go syntax, takes precedence
       # XUI_PPROF: "true"           # expose pprof on 127.0.0.1:6060 for profiling
       # XUI_INIT_WEB_BASE_PATH: "/"
-      # XUI_PORT: "8080"
+      # XUI_PORT: "8080"   # overrides the port stored by the installer
       # To use PostgreSQL instead of the default SQLite, run:
       #   docker compose --profile postgres up -d
-      # and uncomment the two lines below.
+      # uncomment the two lines below and the postgres "ports" lines.
       # XUI_DB_TYPE: "postgres"
-      # XUI_DB_DSN: "postgres://xui:xui@postgres:5432/xui?sslmode=disable"
+      # XUI_DB_DSN: "postgres://xui:xui@127.0.0.1:5432/xui?sslmode=disable"
     tty: true
-    ports:
-      # When XUI_PORT is set, publish the same container port (for example "8080:8080").
-      - "2053:2053"
+    # Host networking: every inbound, panel and ACME port is reachable without
+    # publishing it, and the host firewall (ufw) is what opens or closes them.
+    network_mode: host
     restart: unless-stopped
 
   postgres:
@@ -61,4 +61,6 @@ services:
       POSTGRES_DB: xui
     volumes:
       - $PWD/pgdata/:/var/lib/postgresql/data
+    # ports:
+    #   - "127.0.0.1:5432:5432"
     restart: unless-stopped

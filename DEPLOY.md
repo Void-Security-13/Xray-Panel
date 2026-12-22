@@ -18,19 +18,16 @@ git push -u origin main
 ## ۲. اجرا روی سرور
 
 از یک **سرور تست** استفاده کن، نه سروری که ربات‌ها یا مشتری‌ها روی آن هستند.
-بیلد سنگین است؛ حدود ۲ گیگ رم یا بیشتر در نظر بگیر.
+نصب با یک دستور (با کاربر root):
 
 ```bash
-curl -fsSL https://get.docker.com | sh
-git clone https://github.com/USERNAME/void-security-13.git
-cd void-security-13
-docker compose up -d --build
+curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh
 ```
 
-پنل: `http://SERVER_IP:2053`
-ورود پیش‌فرض `admin` / `admin` است. **همان لحظه‌ی اول عوضش کن.**
+موقع نصب پورت پنل پرسیده می‌شود؛ با زدن Enter پورت پیش‌فرض `2053` (یا پورت فعلی) می‌ماند.
+بعد از نصب دستور `void` را بزن و یوزرنیم و پسورد خودت را تنظیم کن.
 
-پورت هر اینباندی که می‌سازی باید در بخش `ports` فایل `docker-compose.yml` هم اضافه شود.
+کانتینر از شبکه‌ی خود سرور استفاده می‌کند، پس پورت اینباندها خودبه‌خود در دسترس است و باز و بسته کردنشان با فایروال سرور (مثلاً `ufw`) انجام می‌شود.
 
 ## ۳. اگر خطا داد
 
