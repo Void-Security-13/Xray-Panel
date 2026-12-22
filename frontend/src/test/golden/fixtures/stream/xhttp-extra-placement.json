@@ -3,12 +3,12 @@
   "xhttpSettings": {
     "path": "/sp",
     "host": "edge.example.test",
-    "mode": "packet-up",
-    "sessionIDPlacement": "header",
-    "sessionIDKey": "X-Session",
+    "mode": "auto",
+    "sessionPlacement": "header",
+    "sessionKey": "X-Session",
     "seqPlacement": "cookie",
     "seqKey": "X-Seq",
-    "uplinkDataPlacement": "cookie",
+    "uplinkDataPlacement": "query",
     "uplinkDataKey": "u"
   }
 }

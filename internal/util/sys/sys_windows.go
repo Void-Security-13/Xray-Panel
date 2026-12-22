@@ -14,8 +14,6 @@ import (
 
 var SIGUSR1 = syscall.Signal(0)
 
-func platformCPUSpeedMHz() (float64, error) { return 0, nil }
-
 // GetConnectionCount returns the number of active connections for the specified protocol ("tcp" or "udp").
 func GetConnectionCount(proto string) (int, error) {
 	if proto != "tcp" && proto != "udp" {
@@ -68,8 +66,7 @@ func CPUPercentRaw() (float64, error) {
 		uintptr(unsafe.Pointer(&userFT)),
 	)
 	if r1 == 0 {
-		var errno syscall.Errno
-		if errors.As(e1, &errno) && errno != 0 {
+		if errno, _ := e1.(syscall.Errno); errno != 0 {
 			return 0, errno
 		}
 		return 0, errors.New("GetSystemTimes failed")

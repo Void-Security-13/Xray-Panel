@@ -13,7 +13,6 @@ import {
   message,
 } from 'antd';
 import {
-  DesktopOutlined,
   KeyOutlined,
   LockOutlined,
   MoonFilled,
@@ -23,20 +22,22 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 
-import { FormProvider, useForm } from 'react-hook-form';
 import { HttpUtil, LanguageManager } from '@/utils';
-import { FormField, rhfZodValidate } from '@/components/form/rhf';
+import { antdRule } from '@/utils/zodForm';
 import { setMessageInstance } from '@/utils/messageBus';
-import SponsorSlot from '@/components/sponsor/SponsorSlot';
-import { pauseAnimationsUntilLeave, themeModeKey, useTheme } from '@/hooks/useTheme';
+import { pauseAnimationsUntilLeave, useTheme } from '@/hooks/useTheme';
 import { LoginFormSchema, TwoFactorCodeSchema, type LoginFormValues } from '@/schemas/login';
 import './LoginPage.css';
 
+const HEADLINE_INTERVAL_MS = 2000;
+
 type LoginForm = LoginFormValues;
+
+const basePath = window.X_UI_BASE_PATH || '';
 
 export default function LoginPage() {
   const { t } = useTranslation();
-  const { mode, isDark, isUltra, cycleTheme: advanceTheme, antdThemeConfig } = useTheme();
+  const { isDark, isUltra, toggleTheme, toggleUltra, antdThemeConfig } = useTheme();
   const [messageApi, messageContextHolder] = message.useMessage();
 
   useEffect(() => {
@@ -46,10 +47,20 @@ export default function LoginPage() {
   const [fetched, setFetched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [twoFactorEnable, setTwoFactorEnable] = useState(false);
-  const methods = useForm<LoginForm>({
-    defaultValues: { username: '', password: '', twoFactorCode: '' },
-  });
+  const [headlineIndex, setHeadlineIndex] = useState(0);
   const [lang, setLang] = useState<string>(() => LanguageManager.getLanguage());
+
+  const headlineWords = useMemo(
+    () => [t('pages.login.hello'), t('pages.login.title')],
+    [t],
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setHeadlineIndex((i) => (i + 1) % headlineWords.length);
+    }, HEADLINE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [headlineWords.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,17 +70,14 @@ export default function LoginPage() {
       if (msg.success) setTwoFactorEnable(!!msg.obj);
       setFetched(true);
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, []);
 
   const onSubmit = useCallback(async (values: LoginForm) => {
     setSubmitting(true);
     try {
       const msg = await HttpUtil.post('/login', values);
-      // The URL is still the page the user asked for; the bare base path redirects to the panel.
-      if (msg.success) window.location.reload();
+      if (msg.success) window.location.href = basePath + 'panel/';
     } finally {
       setSubmitting(false);
     }
@@ -82,8 +90,16 @@ export default function LoginPage() {
 
   const cycleTheme = useCallback(() => {
     pauseAnimationsUntilLeave('login-theme-cycle');
-    advanceTheme();
-  }, [advanceTheme]);
+    if (!isDark) {
+      toggleTheme();
+      if (isUltra) toggleUltra();
+    } else if (!isUltra) {
+      toggleUltra();
+    } else {
+      toggleUltra();
+      toggleTheme();
+    }
+  }, [isDark, isUltra, toggleTheme, toggleUltra]);
 
   const pageClass = useMemo(() => {
     const classes = ['login-app'];
@@ -93,32 +109,19 @@ export default function LoginPage() {
   }, [isDark, isUltra]);
 
   const langMenuItems = useMemo(
-    () =>
-      (LanguageManager.supportedLanguages as { value: string; name: string; icon: string }[]).map(
-        (l) => ({
-          key: l.value,
-          label: (
-            <Space size={8}>
-              <span aria-hidden="true">{l.icon}</span>
-              <span>{l.name}</span>
-            </Space>
-          ),
-        }),
+    () => (LanguageManager.supportedLanguages as { value: string; name: string; icon: string }[]).map((l) => ({
+      key: l.value,
+      label: (
+        <Space size={8}>
+          <span aria-hidden="true">{l.icon}</span>
+          <span>{l.name}</span>
+        </Space>
       ),
+    })),
     [],
   );
 
-  const themeIcon =
-    mode === 'system' ? (
-      <DesktopOutlined aria-hidden />
-    ) : !isDark ? (
-      <SunOutlined aria-hidden />
-    ) : !isUltra ? (
-      <MoonOutlined aria-hidden />
-    ) : (
-      <MoonFilled aria-hidden />
-    );
-  const themeLabel = `${t('menu.theme')}: ${t(themeModeKey(mode, isUltra))}`;
+  const themeIcon = !isDark ? <SunOutlined /> : !isUltra ? <MoonOutlined /> : <MoonFilled />;
 
   return (
     <ConfigProvider theme={antdThemeConfig}>
@@ -130,9 +133,9 @@ export default function LoginPage() {
               id="login-theme-cycle"
               shape="circle"
               size="large"
-              className="login-toolbar-btn"
-              aria-label={themeLabel}
-              title={themeLabel}
+              className="toolbar-btn"
+              aria-label={t('menu.theme')}
+              title={t('menu.theme')}
               icon={themeIcon}
               onClick={cycleTheme}
             />
@@ -155,9 +158,9 @@ export default function LoginPage() {
               <Button
                 shape="circle"
                 size="large"
-                className="login-toolbar-btn"
+                className="toolbar-btn"
                 aria-label={t('pages.settings.language')}
-                icon={<TranslationOutlined aria-hidden />}
+                icon={<TranslationOutlined />}
               />
             </Popover>
           </div>
@@ -170,75 +173,73 @@ export default function LoginPage() {
             ) : (
               <div className="login-card">
                 <div className="brand">
-                  <span className="brand-name">Void Security 13</span>
+                  <span className="brand-name">3X-UI</span>
                   <span className="brand-accent" aria-hidden="true" />
                 </div>
                 <h2 className="welcome">
-                  <b>{t('pages.login.title')}</b>
+                  <b key={headlineIndex}>{headlineWords[headlineIndex]}</b>
                 </h2>
 
-                <FormProvider {...methods}>
-                  <Form
-                    layout="vertical"
-                    className="login-form"
-                    onFinish={methods.handleSubmit(onSubmit)}
+                <Form
+                  layout="vertical"
+                  className="login-form"
+                  onFinish={onSubmit}
+                  initialValues={{ username: '', password: '', twoFactorCode: '' }}
+                >
+                  <Form.Item
+                    label={t('username')}
+                    name="username"
+                    rules={[antdRule(LoginFormSchema.shape.username, t)]}
                   >
-                    <FormField
-                      name="username"
-                      label={t('username')}
-                      rules={{ validate: rhfZodValidate(LoginFormSchema.shape.username) }}
+                    <Input
+                      prefix={<UserOutlined />}
+                      autoComplete="username"
+                      size="large"
+                      placeholder={t('username')}
+                      autoFocus
+                    />
+                  </Form.Item>
+
+                  <Form.Item
+                    label={t('password')}
+                    name="password"
+                    rules={[antdRule(LoginFormSchema.shape.password, t)]}
+                  >
+                    <Input.Password
+                      prefix={<LockOutlined />}
+                      autoComplete="current-password"
+                      size="large"
+                      placeholder={t('password')}
+                    />
+                  </Form.Item>
+
+                  {twoFactorEnable && (
+                    <Form.Item
+                      label={t('twoFactorCode')}
+                      name="twoFactorCode"
+                      rules={[antdRule(TwoFactorCodeSchema, t)]}
                     >
                       <Input
-                        prefix={<UserOutlined aria-hidden />}
-                        autoComplete="username"
+                        prefix={<KeyOutlined />}
+                        autoComplete="one-time-code"
                         size="large"
-                        placeholder={t('username')}
-                        autoFocus
+                        placeholder={t('twoFactorCode')}
                       />
-                    </FormField>
-
-                    <FormField
-                      name="password"
-                      label={t('password')}
-                      rules={{ validate: rhfZodValidate(LoginFormSchema.shape.password) }}
-                    >
-                      <Input.Password
-                        prefix={<LockOutlined aria-hidden />}
-                        autoComplete="current-password"
-                        size="large"
-                        placeholder={t('password')}
-                      />
-                    </FormField>
-
-                    {twoFactorEnable && (
-                      <FormField
-                        name="twoFactorCode"
-                        label={t('twoFactorCode')}
-                        rules={{ validate: rhfZodValidate(TwoFactorCodeSchema) }}
-                      >
-                        <Input
-                          prefix={<KeyOutlined aria-hidden />}
-                          autoComplete="one-time-code"
-                          size="large"
-                          placeholder={t('twoFactorCode')}
-                        />
-                      </FormField>
-                    )}
-
-                    <Form.Item className="submit-row">
-                      <Button
-                        type="primary"
-                        htmlType="submit"
-                        loading={submitting}
-                        size="large"
-                        block
-                      >
-                        {t('login')}
-                      </Button>
                     </Form.Item>
-                  </Form>
-                </FormProvider>
-                <SponsorSlot slot="login" variant="compact" className="login-sponsor" />
+                  )}
+
+                  <Form.Item className="submit-row">
+                    <Button
+                      type="primary"
+                      htmlType="submit"
+                      loading={submitting}
+                      size="large"
+                      block
+                    >
+                      {t('login')}
+                    </Button>
+                  </Form.Item>
+                </Form>
               </div>
             )}
           </div>

@@ -1,6 +1,6 @@
+import axios from 'axios';
+import type { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import i18next from 'i18next';
-import { httpRequest, NetworkError } from '@/api/http-init';
-import type { HttpResponse } from '@/api/http-init';
 import { getMessage } from './messageBus';
 
 type RespEnvelope = { success?: unknown; msg?: unknown; obj?: unknown };
@@ -17,13 +17,8 @@ export class Msg<T = unknown> {
   }
 }
 
-export interface HttpOptions {
-  headers?: Record<string, string> | Headers;
-  params?: unknown;
-  timeout?: number;
-  signal?: AbortSignal;
+export interface HttpOptions extends AxiosRequestConfig {
   silent?: boolean;
-  silentSuccess?: boolean;
 }
 
 export interface HttpModal {
@@ -32,27 +27,23 @@ export interface HttpModal {
 }
 
 export class HttpUtil {
-  static _handleMsg(msg: unknown, silentSuccess = false): void {
+  static _handleMsg(msg: unknown): void {
     if (!(msg instanceof Msg) || msg.msg === '') {
       return;
     }
-    if (msg.success) {
-      if (!silentSuccess) {
-        getMessage().success(msg.msg);
-      }
-      if (
-        msg.obj &&
-        typeof msg.obj === 'object' &&
-        (msg.obj as { nodePending?: unknown }).nodePending === true
-      ) {
-        getMessage().warning(i18next.t('pages.inbounds.toasts.savedNodeApplyPending'));
-      }
-      return;
+    const messageType = msg.success ? 'success' : 'error';
+    getMessage()[messageType](msg.msg);
+    if (
+      msg.success &&
+      msg.obj &&
+      typeof msg.obj === 'object' &&
+      (msg.obj as { nodePending?: unknown }).nodePending === true
+    ) {
+      getMessage().warning(i18next.t('pages.inbounds.toasts.savedNodeOfflineWillSync'));
     }
-    getMessage().error(msg.msg);
   }
 
-  static _respToMsg(resp: HttpResponse | undefined): Msg {
+  static _respToMsg(resp: AxiosResponse | undefined): Msg {
     if (!resp || !resp.data) {
       return new Msg(false, 'No response data');
     }
@@ -67,78 +58,39 @@ export class HttpUtil {
     return typeof data === 'object' ? (data as Msg) : new Msg(false, 'unknown data:', data);
   }
 
-  static _errorToMsg<T>(error: unknown): Msg<T> {
-    if (error instanceof NetworkError) return new Msg<T>(false, i18next.t('panelNoResponse'));
-    const err = error as {
-      response?: { data?: { msg?: string; message?: string } };
-      message?: string;
-    };
-    const data = err.response?.data;
-    return new Msg<T>(false, data?.msg || data?.message || err.message || 'Request failed');
-  }
-
-  static async get<T = unknown>(
-    url: string,
-    params?: unknown,
-    options: HttpOptions = {},
-  ): Promise<Msg<T>> {
-    const { silent, silentSuccess, ...rest } = options;
+  static async get<T = unknown>(url: string, params?: unknown, options: HttpOptions = {}): Promise<Msg<T>> {
+    const { silent, ...axiosOpts } = options;
     try {
-      const resp = await httpRequest('GET', url, undefined, { ...rest, params });
+      const resp = await axios.get(url, { params, ...axiosOpts });
       const msg = this._respToMsg(resp) as Msg<T>;
-      if (!silent) this._handleMsg(msg, silentSuccess);
+      if (!silent) this._handleMsg(msg);
       return msg;
     } catch (error) {
-      const errorMsg = this._errorToMsg<T>(error);
-      if (!silent) {
-        console.error('GET request failed:', error);
-        this._handleMsg(errorMsg);
-      }
-      return errorMsg;
-    }
-  }
-
-  static async post<T = unknown>(
-    url: string,
-    data?: unknown,
-    options: HttpOptions = {},
-  ): Promise<Msg<T>> {
-    const { silent, silentSuccess, ...rest } = options;
-    try {
-      const resp = await httpRequest('POST', url, data, rest);
-      const msg = this._respToMsg(resp) as Msg<T>;
-      if (!silent) this._handleMsg(msg, silentSuccess);
-      return msg;
-    } catch (error) {
-      const errorMsg = this._errorToMsg<T>(error);
-      if (!silent) {
-        console.error('POST request failed:', error);
-        this._handleMsg(errorMsg);
-      }
-      return errorMsg;
-    }
-  }
-
-  static async delete<T = unknown>(url: string, options: HttpOptions = {}): Promise<Msg<T>> {
-    const { silent, silentSuccess, ...rest } = options;
-    try {
-      const resp = await httpRequest('DELETE', url, undefined, rest);
-      const msg = this._respToMsg(resp) as Msg<T>;
-      if (!silent) this._handleMsg(msg, silentSuccess);
-      return msg;
-    } catch (error) {
-      console.error('DELETE request failed:', error);
-      const errorMsg = this._errorToMsg<T>(error);
+      console.error('GET request failed:', error);
+      const err = error as AxiosError<{ message?: string }>;
+      const errorMsg = new Msg<T>(false, err.response?.data?.message || err.message || 'Request failed');
       if (!silent) this._handleMsg(errorMsg);
       return errorMsg;
     }
   }
 
-  static async postWithModal<T = unknown>(
-    url: string,
-    data?: unknown,
-    modal?: HttpModal | null,
-  ): Promise<Msg<T>> {
+  static async post<T = unknown>(url: string, data?: unknown, options: HttpOptions = {}): Promise<Msg<T>> {
+    const { silent, ...axiosOpts } = options;
+    try {
+      const resp = await axios.post(url, data, axiosOpts);
+      const msg = this._respToMsg(resp) as Msg<T>;
+      if (!silent) this._handleMsg(msg);
+      return msg;
+    } catch (error) {
+      console.error('POST request failed:', error);
+      const err = error as AxiosError<{ message?: string }>;
+      const errorMsg = new Msg<T>(false, err.response?.data?.message || err.message || 'Request failed');
+      if (!silent) this._handleMsg(errorMsg);
+      return errorMsg;
+    }
+  }
+
+  static async postWithModal<T = unknown>(url: string, data?: unknown, modal?: HttpModal | null): Promise<Msg<T>> {
     if (modal) {
       modal.loading(true);
     }
@@ -166,33 +118,6 @@ export class PromiseUtil {
       setTimeout(resolve, timeout);
     });
   }
-
-  // After the restart delay, polls a same-origin target until it answers below 500; false on
-  // timeout. connect-src 'self' blocks every other origin, so such a target gets the delay only.
-  static async waitForPanel(
-    url: string,
-    { delay = 5000, interval = 2000, timeout = 90_000 } = {},
-  ): Promise<boolean> {
-    await PromiseUtil.sleep(delay);
-    const target = new URL(url, window.location.href);
-    if (target.origin !== window.location.origin) return false;
-    const deadline = Date.now() + timeout;
-    while (Date.now() < deadline) {
-      try {
-        const res = await fetch(target, {
-          cache: 'no-store',
-          redirect: 'manual',
-          mode: 'same-origin',
-          signal: AbortSignal.timeout(Math.max(interval, 1000)),
-        });
-        if (res.type === 'opaqueredirect' || res.status < 500) return true;
-      } catch {
-        /* not listening yet */
-      }
-      await PromiseUtil.sleep(interval);
-    }
-    return false;
-  }
 }
 
 export interface RandomSeqOptions {
@@ -203,12 +128,7 @@ export interface RandomSeqOptions {
 }
 
 export class RandomUtil {
-  static getSeq({
-    type = 'default',
-    hasNumbers = true,
-    hasLowercase = true,
-    hasUppercase = true,
-  }: RandomSeqOptions = {}): string {
+  static getSeq({ type = 'default', hasNumbers = true, hasLowercase = true, hasUppercase = true }: RandomSeqOptions = {}): string {
     let seq = '';
 
     switch (type) {
@@ -229,7 +149,7 @@ export class RandomUtil {
     const range = max - min + 1;
     const randomBuffer = new Uint32Array(1);
     window.crypto.getRandomValues(randomBuffer);
-    return Math.floor((randomBuffer[0] / (0xffffffff + 1)) * range) + min;
+    return Math.floor((randomBuffer[0] / (0xFFFFFFFF + 1)) * range) + min;
   }
 
   static randomSeq(count: number, options: RandomSeqOptions = {}): string {
@@ -240,9 +160,9 @@ export class RandomUtil {
     return Array.from(randomValues, (v) => seq[v % seqLength]).join('');
   }
 
-  static randomShortIds(): string[] {
+  static randomShortIds(): string {
     const lengths = [2, 4, 6, 8, 10, 12, 14, 16].sort(() => Math.random() - 0.5);
-    return lengths.map((len) => this.randomSeq(len, { type: 'hex' }));
+    return lengths.map((len) => this.randomSeq(len, { type: 'hex' })).join(',');
   }
 
   static randomLowerAndNum(len: number): string {
@@ -300,19 +220,15 @@ export class RandomUtil {
 
       while (bits >= 5) {
         bits -= 5;
-        result += base32Chars[(buffer >>> bits) & 0x1f];
+        result += base32Chars[(buffer >>> bits) & 0x1F];
       }
     }
 
     if (bits > 0) {
-      result += base32Chars[(buffer << (5 - bits)) & 0x1f];
+      result += base32Chars[(buffer << (5 - bits)) & 0x1F];
     }
 
     return result;
-  }
-
-  static randomURLPath(length: number = 16): string {
-    return `/${this.randomLowerAndNum(length)}`;
   }
 }
 
@@ -609,9 +525,7 @@ export class Wireguard {
       src[2] & 63,
     ]);
     for (let i = 0; i < 4; ++i) {
-      dest[i] =
-        input[i] +
-        65 +
+      dest[i] = input[i] + 65 +
         (((25 - input[i]) >> 8) & 6) -
         (((51 - input[i]) >> 8) & 75) -
         (((61 - input[i]) >> 8) & 15) +
@@ -640,24 +554,12 @@ export class Wireguard {
   }
 
   static generateKeypair(secretKey: string = ''): { publicKey: string; privateKey: string } {
-    const privateKey =
-      secretKey.length > 0 ? this.keyFromBase64(secretKey) : this.generatePrivateKey();
+    const privateKey = secretKey.length > 0 ? this.keyFromBase64(secretKey) : this.generatePrivateKey();
     const publicKey = this.generatePublicKey(privateKey);
     return {
       publicKey: this.keyToBase64(publicKey),
       privateKey: secretKey.length > 0 ? secretKey : this.keyToBase64(privateKey),
     };
-  }
-}
-
-export function deriveWireguardPublicKey(secretKey: unknown): string {
-  if (typeof secretKey !== 'string' || !secretKey) return '';
-  try {
-    const privateKey = Wireguard.keyFromBase64(secretKey);
-    if (privateKey.length !== 32) return '';
-    return Wireguard.keyToBase64(Wireguard.generatePublicKey(privateKey));
-  } catch {
-    return '';
   }
 }
 
@@ -717,7 +619,10 @@ export class ClipboardManager {
 export class Base64 {
   static encode(content: string = '', safe: boolean = false): string {
     if (safe) {
-      return Base64.encode(content).replace(/\+/g, '-').replace(/=/g, '').replace(/\//g, '_');
+      return Base64.encode(content)
+        .replace(/\+/g, '-')
+        .replace(/=/g, '')
+        .replace(/\//g, '_');
     }
     return window.btoa(String.fromCharCode(...new TextEncoder().encode(content)));
   }
@@ -727,9 +632,9 @@ export class Base64 {
   }
 
   static decode(content: string = ''): string {
-    const normalized = content.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-    return new TextDecoder().decode(Uint8Array.from(window.atob(padded), (c) => c.charCodeAt(0)));
+    return new TextDecoder().decode(
+      Uint8Array.from(window.atob(content), (c) => c.charCodeAt(0)),
+    );
   }
 }
 
@@ -741,28 +646,13 @@ export class SizeFormatter {
   static readonly ONE_PB = SizeFormatter.ONE_TB * 1024;
 
   static sizeFormat(size: number | null | undefined): string {
-    if (size == null || !Number.isFinite(size) || size <= 0) return '0 B';
+    if (size == null || size <= 0) return '0 B';
     if (size < SizeFormatter.ONE_KB) return size.toFixed(0) + ' B';
     if (size < SizeFormatter.ONE_MB) return (size / SizeFormatter.ONE_KB).toFixed(2) + ' KB';
     if (size < SizeFormatter.ONE_GB) return (size / SizeFormatter.ONE_MB).toFixed(2) + ' MB';
     if (size < SizeFormatter.ONE_TB) return (size / SizeFormatter.ONE_GB).toFixed(2) + ' GB';
     if (size < SizeFormatter.ONE_PB) return (size / SizeFormatter.ONE_TB).toFixed(2) + ' TB';
     return (size / SizeFormatter.ONE_PB).toFixed(2) + ' PB';
-  }
-
-  // Same unit ladder as sizeFormat, expressed per-second.
-  static speedFormat(bps: number | null | undefined): string {
-    return SizeFormatter.sizeFormat(bps) + '/s';
-  }
-
-  // Bytes per second shown as bits per second, SI (1000-based) prefixes like network tools.
-  static bitSpeedFormat(bytesPerSec: number | null | undefined): string {
-    if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 bit/s';
-    const bits = bytesPerSec * 8;
-    const units = ['bit/s', 'Kbit/s', 'Mbit/s', 'Gbit/s', 'Tbit/s', 'Pbit/s'];
-    let exp = 0;
-    while (exp < units.length - 1 && bits >= 1000 ** (exp + 1)) exp++;
-    return (exp === 0 ? bits.toFixed(0) : (bits / 1000 ** exp).toFixed(2)) + ' ' + units[exp];
   }
 }
 
@@ -774,28 +664,15 @@ export class CPUFormatter {
   static cpuCoreFormat(cores: number): string {
     return cores === 1 ? '1 Core' : cores + ' Cores';
   }
-
-  static cpuSpecFormat(cores: number, threads: number, speedMhz: number): string {
-    const spec = `${CPUFormatter.cpuCoreFormat(cores)} / ${threads}T`;
-    return speedMhz > 0 ? `${spec} · ${CPUFormatter.cpuSpeedFormat(speedMhz)}` : spec;
-  }
 }
 
 export class TimeFormatter {
-  static formatClock(unixSec: number): string {
-    const d = new Date(unixSec * 1000);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
-  }
-
   static formatSecond(second: number): string {
     if (second < 60) return second.toFixed(0) + 's';
     if (second < 3600) return (second / 60).toFixed(0) + 'm';
     if (second < 3600 * 24) return (second / 3600).toFixed(0) + 'h';
     const day = Math.floor(second / 3600 / 24);
-    const remain = Number((second / 3600 - day * 24).toFixed(0));
+    const remain = Number(((second / 3600) - (day * 24)).toFixed(0));
     return day + 'd' + (remain > 0 ? ' ' + remain + 'h' : '');
   }
 }
@@ -808,6 +685,16 @@ export class NumberFormatter {
   static toFixed(num: number, n: number): number {
     const m = Math.pow(10, n);
     return Math.floor(num * m) / m;
+  }
+}
+
+export class Utils {
+  static debounce<A extends unknown[]>(fn: (...args: A) => unknown, delay: number): (...args: A) => void {
+    let timeoutID: ReturnType<typeof setTimeout> | null = null;
+    return function (this: unknown, ...args: A) {
+      if (timeoutID !== null) clearTimeout(timeoutID);
+      timeoutID = setTimeout(() => fn.apply(this, args), delay);
+    };
   }
 }
 
@@ -864,55 +751,68 @@ export class ColorUtils {
     const t = Number(total ?? 0);
     const d = Number(data);
     switch (true) {
-      case data === null || data === undefined:
-        return 'purple';
-      case t < 0:
-        return 'green';
-      case t == 0:
-        return 'purple';
-      case d < t - threshold:
-        return 'green';
-      case d < t:
-        return 'orange';
-      default:
-        return 'red';
+      case data === null || data === undefined: return 'purple';
+      case t < 0: return 'green';
+      case t == 0: return 'purple';
+      case d < t - threshold: return 'green';
+      case d < t: return 'orange';
+      default: return 'red';
     }
   }
 
-  static clientUsageColor(
-    clientStats: ClientUsageStats | null | undefined,
-    trafficDiff: number,
-  ): string {
+  static clientUsageColor(clientStats: ClientUsageStats | null | undefined, trafficDiff: number): string {
     switch (true) {
-      case !clientStats || clientStats.total == 0:
-        return COLORS.purple;
-      case clientStats!.up + clientStats!.down < clientStats!.total - trafficDiff:
-        return COLORS.success;
-      case clientStats!.up + clientStats!.down < clientStats!.total:
-        return COLORS.warning;
-      default:
-        return COLORS.danger;
+      case !clientStats || clientStats.total == 0: return COLORS.purple;
+      case clientStats!.up + clientStats!.down < clientStats!.total - trafficDiff: return COLORS.success;
+      case clientStats!.up + clientStats!.down < clientStats!.total: return COLORS.warning;
+      default: return COLORS.danger;
     }
   }
 
   static userExpiryColor(threshold: number, client: ExpiryClient, isDark: boolean = false): string {
-    if (!client.enable) return isDark ? '#4a2028' : '#bcbcbc';
+    if (!client.enable) return isDark ? '#2c3950' : '#bcbcbc';
     const now = new Date().getTime();
     const expiry = client.expiryTime;
     switch (true) {
-      case expiry === null:
-        return COLORS.purple;
-      case (expiry as number) < 0:
-        return COLORS.success;
-      case (expiry as number) == 0:
-        return COLORS.purple;
-      case now < (expiry as number) - threshold:
-        return COLORS.success;
-      case now < (expiry as number):
-        return COLORS.warning;
-      default:
-        return COLORS.danger;
+      case expiry === null: return COLORS.purple;
+      case (expiry as number) < 0: return COLORS.success;
+      case (expiry as number) == 0: return COLORS.purple;
+      case now < (expiry as number) - threshold: return COLORS.success;
+      case now < (expiry as number): return COLORS.warning;
+      default: return COLORS.danger;
     }
+  }
+}
+
+export class ArrayUtils {
+  static doAllItemsExist<T>(array1: T[], array2: T[]): boolean {
+    return array1.every((item) => array2.includes(item));
+  }
+}
+
+export interface BuildURLOptions {
+  host?: string;
+  port?: string;
+  isTLS?: boolean;
+  base: string;
+  path: string;
+}
+
+export class URLBuilder {
+  static buildURL({ host, port, isTLS, base, path }: BuildURLOptions): string {
+    if (!host || host.length === 0) host = window.location.hostname;
+    if (!port || port.length === 0) port = window.location.port;
+    if (isTLS === undefined) isTLS = window.location.protocol === 'https:';
+
+    const protocol = isTLS ? 'https:' : 'http:';
+    let portPart = String(port);
+    if (portPart === '' || (isTLS && portPart === '443') || (!isTLS && portPart === '80')) {
+      portPart = '';
+    } else {
+      portPart = `:${portPart}`;
+    }
+
+    return `${protocol}//${host}${portPart}${base}${path}`;
   }
 }
 
@@ -921,13 +821,6 @@ export interface SupportedLanguage {
   value: string;
   icon: string;
 }
-
-export type LanguageScope = 'panel' | 'subscription';
-
-const languageCookieNames: Record<LanguageScope, string> = {
-  panel: 'lang',
-  subscription: 'subLang',
-};
 
 export class LanguageManager {
   static readonly supportedLanguages: readonly SupportedLanguage[] = [
@@ -944,21 +837,11 @@ export class LanguageManager {
     { name: 'Український', value: 'uk-UA', icon: '🇺🇦' },
     { name: 'Türkçe', value: 'tr-TR', icon: '🇹🇷' },
     { name: 'Português', value: 'pt-BR', icon: '🇧🇷' },
-    { name: 'Slovenčina', value: 'sk-SK', icon: '🇸🇰' },
   ];
 
-  static getLanguage(scope: LanguageScope = 'panel'): string {
-    const cookieName = languageCookieNames[scope];
-    let lang = CookieManager.getCookie(cookieName);
+  static getLanguage(): string {
+    let lang = CookieManager.getCookie('lang');
     if (lang) return lang;
-
-    if (scope === 'subscription') {
-      const legacyLang = CookieManager.getCookie(languageCookieNames.panel);
-      if (LanguageManager.isSupportLanguage(legacyLang)) {
-        CookieManager.setCookie(cookieName, legacyLang, 365);
-        return legacyLang;
-      }
-    }
 
     if (window.navigator) {
       const nav = window.navigator as Navigator & { userLanguage?: string };
@@ -966,7 +849,6 @@ export class LanguageManager {
 
       const simularLangs: [string, string][] = [
         ['ar', LanguageManager.supportedLanguages[0].value],
-        ['en', LanguageManager.supportedLanguages[1].value],
         ['fa', LanguageManager.supportedLanguages[2].value],
         ['ja', LanguageManager.supportedLanguages[5].value],
         ['ru', LanguageManager.supportedLanguages[6].value],
@@ -976,28 +858,33 @@ export class LanguageManager {
         ['uk', LanguageManager.supportedLanguages[10].value],
         ['tr', LanguageManager.supportedLanguages[11].value],
         ['pt', LanguageManager.supportedLanguages[12].value],
-        ['sk', LanguageManager.supportedLanguages[13].value],
       ];
 
-      if (!LanguageManager.isSupportLanguage(lang)) {
-        const baseLang = lang.split('-')[0].toLowerCase();
-        const match = simularLangs.find((pair) => lang === pair[0] || baseLang === pair[0]);
-        lang = match ? match[1] : 'en-US';
+      simularLangs.forEach((pair) => {
+        if (lang === pair[0]) {
+          lang = pair[1];
+        }
+      });
+
+      if (LanguageManager.isSupportLanguage(lang)) {
+        CookieManager.setCookie('lang', lang, 365);
+      } else {
+        CookieManager.setCookie('lang', 'en-US', 365);
+        window.location.reload();
       }
-      CookieManager.setCookie(cookieName, lang, 365);
     } else {
-      lang = 'en-US';
-      CookieManager.setCookie(cookieName, lang, 365);
+      CookieManager.setCookie('lang', 'en-US', 365);
+      window.location.reload();
     }
 
     return lang;
   }
 
-  static setLanguage(language: string, scope: LanguageScope = 'panel'): void {
+  static setLanguage(language: string): void {
     if (!LanguageManager.isSupportLanguage(language)) {
       language = 'en-US';
     }
-    CookieManager.setCookie(languageCookieNames[scope], language, 365);
+    CookieManager.setCookie('lang', language, 365);
     window.location.reload();
   }
 
@@ -1007,13 +894,7 @@ export class LanguageManager {
 }
 
 export class FileManager {
-  // Typed text/plain, Android's MediaStore saves peer.conf as peer.conf.txt;
-  // octet-stream carries no extension of its own, so the given name is kept.
-  static downloadTextFile(
-    content: BlobPart,
-    filename: string = 'file.txt',
-    options: BlobPropertyBag = { type: 'application/octet-stream' },
-  ): void {
+  static downloadTextFile(content: BlobPart, filename: string = 'file.txt', options: BlobPropertyBag = { type: 'text/plain' }): void {
     const link = window.document.createElement('a');
     link.download = filename;
     link.style.border = '0';
@@ -1032,16 +913,10 @@ export class FileManager {
 export type CalendarKind = 'gregorian' | 'jalalian';
 
 export class IntlUtil {
-  static formatDate(
-    date: string | number | Date | null | undefined,
-    calendar: CalendarKind = 'gregorian',
-    language?: string,
-  ): string {
+  static formatDate(date: string | number | Date | null | undefined, calendar: CalendarKind = 'gregorian'): string {
     if (date == null) return '';
-    const d = new Date(date);
-    if (!isFinite(d.getTime())) return '';
-    const resolvedLanguage = language ?? LanguageManager.getLanguage();
-    const locale = calendar === 'jalalian' ? 'fa-IR' : resolvedLanguage;
+    const language = LanguageManager.getLanguage();
+    const locale = calendar === 'jalalian' ? 'fa-IR' : language;
 
     const intlOptions: Intl.DateTimeFormatOptions = {
       year: 'numeric',
@@ -1054,18 +929,16 @@ export class IntlUtil {
     };
 
     const intl = new Intl.DateTimeFormat(locale, intlOptions);
-    return intl.format(d);
+    return intl.format(new Date(date));
   }
 
   static formatRelativeTime(date: number | null | undefined): string {
     if (date == null) return '';
-    if (!isFinite(date)) return '';
     const language = LanguageManager.getLanguage();
     const now = new Date();
-    const diff =
-      date < 0
-        ? Math.round(date / (1000 * 60 * 60 * 24))
-        : Math.round((date - now.getTime()) / (1000 * 60 * 60 * 24));
+    const diff = date < 0
+      ? Math.round(date / (1000 * 60 * 60 * 24))
+      : Math.round((date - now.getTime()) / (1000 * 60 * 60 * 24));
     const formatter = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
     return formatter.format(diff, 'day');
   }

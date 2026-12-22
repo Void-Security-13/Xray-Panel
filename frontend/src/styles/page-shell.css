@@ -5,8 +5,7 @@
 .settings-page,
 .nodes-page,
 .groups-page,
-.api-docs-page,
-.sponsors-page {
+.api-docs-page {
   --bg-page: #e6e8ec;
   --bg-card: #ffffff;
   min-height: 100vh;
@@ -20,10 +19,9 @@
 .settings-page.is-dark,
 .nodes-page.is-dark,
 .groups-page.is-dark,
-.api-docs-page.is-dark,
-.sponsors-page.is-dark {
-  --bg-page: #070304;
-  --bg-card: #120a0b;
+.api-docs-page.is-dark {
+  --bg-page: #1a1b1f;
+  --bg-card: #23252b;
 }
 
 .index-page.is-dark.is-ultra,
@@ -33,10 +31,9 @@
 .settings-page.is-dark.is-ultra,
 .nodes-page.is-dark.is-ultra,
 .groups-page.is-dark.is-ultra,
-.api-docs-page.is-dark.is-ultra,
-.sponsors-page.is-dark.is-ultra {
+.api-docs-page.is-dark.is-ultra {
   --bg-page: #000;
-  --bg-card: #0f0708;
+  --bg-card: #101013;
 }
 
 .index-page .ant-layout,
@@ -75,24 +72,16 @@
 .xray-page .content-area,
 .settings-page .content-area,
 .nodes-page .content-area,
-.groups-page .content-area,
-.hosts-page .content-area {
+.groups-page .content-area {
   padding: 24px;
 }
 
 @media (max-width: 768px) {
-  /* Leave top clearance for the fixed mobile .drawer-handle (top: 12px, height: 40px). */
   .clients-page .content-area,
   .inbounds-page .content-area,
   .nodes-page .content-area,
-  .groups-page .content-area,
-  .hosts-page .content-area {
-    padding: 60px 8px 8px;
-  }
-
-  .xray-page .content-area,
-  .settings-page .content-area {
-    padding: 60px 12px 12px;
+  .groups-page .content-area {
+    padding: 8px;
   }
 }
 
@@ -107,23 +96,13 @@
   overflow-y: auto;
 }
 
-.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(
-    .ant-dropdown-menu-item-danger
-  ):hover,
-.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(
-    .ant-dropdown-menu-item-danger
-  ):hover
-  .ant-dropdown-menu-title-content,
-.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(
-    .ant-dropdown-menu-item-danger
-  ):hover
-  > .anticon {
+.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(.ant-dropdown-menu-item-danger):hover,
+.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(.ant-dropdown-menu-item-danger):hover .ant-dropdown-menu-title-content,
+.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(.ant-dropdown-menu-item-danger):hover > .anticon {
   color: var(--ant-color-primary) !important;
 }
 
-.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(
-    .ant-dropdown-menu-item-danger
-  ):hover {
+.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):not(.ant-dropdown-menu-item-danger):hover {
   background-color: color-mix(in srgb, var(--ant-color-primary) 14%, transparent) !important;
 }
 
@@ -194,41 +173,6 @@ body.dark .ant-dropdown-menu-item-divider {
   .inbounds-page .summary-card,
   .nodes-page .summary-card,
   .groups-page .summary-card {
-    padding: 8px;
-  }
-}
-
-/* Hosts page shares the standard panel page shell (background, transparent
-   layout, content padding, summary-card padding). */
-.hosts-page {
-  --bg-page: #e6e8ec;
-  --bg-card: #ffffff;
-  min-height: 100vh;
-  background: var(--bg-page);
-}
-
-.hosts-page.is-dark {
-  --bg-page: #070304;
-  --bg-card: #120a0b;
-}
-
-.hosts-page.is-dark.is-ultra {
-  --bg-page: #000;
-  --bg-card: #0f0708;
-}
-
-.hosts-page .ant-layout,
-.hosts-page .ant-layout-content,
-.hosts-page .content-shell {
-  background: transparent;
-}
-
-.hosts-page .summary-card {
-  padding: 16px;
-}
-
-@media (max-width: 768px) {
-  .hosts-page .summary-card {
     padding: 8px;
   }
 }

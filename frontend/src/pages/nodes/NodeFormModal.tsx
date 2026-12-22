@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
   Button,
-  Checkbox,
   Col,
   Form,
   Input,
@@ -15,14 +13,11 @@ import {
   Switch,
   message,
 } from 'antd';
-import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { selectTagRender } from '@/components/form';
 import type { NodeRecord } from '@/api/queries/useNodesQuery';
 import type { RemoteInboundOption } from '@/api/queries/useNodeMutations';
 import type { Msg } from '@/utils';
 import { NodeFormSchema, type NodeFormValues, type ProbeResult } from '@/schemas/node';
-import { FormField, rhfZodValidate } from '@/components/form/rhf';
-import { useOutboundTagGroups } from '@/api/queries/useOutboundTags';
+import { antdRule } from '@/utils/zodForm';
 import './NodeFormModal.css';
 
 type Mode = 'add' | 'edit';
@@ -38,8 +33,8 @@ interface NodeFormModalProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function initialFormValues(node: NodeRecord | null): NodeFormValues {
-  const defaults: NodeFormValues = {
+function defaultValues(): NodeFormValues {
+  return {
     id: 0,
     name: '',
     remark: '',
@@ -48,73 +43,16 @@ function initialFormValues(node: NodeRecord | null): NodeFormValues {
     port: 2053,
     basePath: '/',
     apiToken: '',
-    hasStoredToken: false,
     enable: true,
     allowPrivateAddress: false,
     tlsVerifyMode: 'verify',
     pinnedCertSha256: '',
     inboundSyncMode: 'all',
     inboundTags: [],
-    outboundTag: '',
-  };
-  if (!node) return defaults;
-  return {
-    ...defaults,
-    ...(node as unknown as Partial<NodeFormValues>),
-    id: node.id,
-    scheme: node.scheme === 'http' ? 'http' : 'https',
-    tlsVerifyMode: node.scheme === 'http' ? 'skip' : (node.tlsVerifyMode ?? 'verify'),
-    inboundSyncMode: node.inboundSyncMode === 'selected' ? 'selected' : 'all',
-    inboundTags: node.inboundTags ?? [],
-    apiToken: '',
-    hasStoredToken: node.hasApiToken ?? false,
   };
 }
 
-function NodeTokenInput({ value, onChange, ...props }: ComponentProps<typeof Input.Password>) {
-  const text = String(value ?? '');
-  const restore = (input: HTMLInputElement) => {
-    if (input.value !== text) input.value = text;
-  };
-
-  return (
-    <Input.Password
-      {...props}
-      value={text}
-      autoComplete="new-password"
-      spellCheck={false}
-      onFocus={(event) => restore(event.currentTarget)}
-      onKeyDown={(event) => restore(event.currentTarget)}
-      onPaste={(event) => restore(event.currentTarget)}
-      onBeforeInput={(event) => restore(event.currentTarget)}
-      onChange={(event) => {
-        // Ignore autofill replacements and generic change events. Only explicit
-        // input edits can change the credential held by the form.
-        const inputType = (event.nativeEvent as InputEvent).inputType;
-        if (
-          inputType === 'insertText' ||
-          inputType === 'insertFromPaste' ||
-          inputType === 'insertCompositionText' ||
-          inputType === 'insertFromComposition' ||
-          inputType === 'historyUndo' ||
-          inputType === 'historyRedo' ||
-          inputType?.startsWith('delete')
-        ) {
-          onChange?.(event);
-        } else {
-          restore(event.currentTarget);
-        }
-      }}
-    />
-  );
-}
-
-export default function NodeFormModal(props: NodeFormModalProps) {
-  if (!props.open) return null;
-  return <NodeFormSession key={`${props.mode}:${props.node?.id ?? 0}`} {...props} />;
-}
-
-function NodeFormSession({
+export default function NodeFormModal({
   open,
   mode,
   node,
@@ -125,64 +63,46 @@ function NodeFormSession({
   onOpenChange,
 }: NodeFormModalProps) {
   const { t } = useTranslation();
-  const [initialValues] = useState(() => initialFormValues(mode === 'edit' ? node : null));
-  const methods = useForm<NodeFormValues>({ defaultValues: initialValues });
+  const [form] = Form.useForm<NodeFormValues>();
   const [messageApi, messageContextHolder] = message.useMessage();
-  const active = useRef(false);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
 
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState(false);
   const [fetchingPin, setFetchingPin] = useState(false);
   const [fetchingInbounds, setFetchingInbounds] = useState(false);
-  const [inboundOptions, setInboundOptions] = useState<RemoteInboundOption[]>(() =>
-    initialValues.inboundTags.map((tag) => ({ tag })),
-  );
+  const [inboundOptions, setInboundOptions] = useState<RemoteInboundOption[]>([]);
   const [testResult, setTestResult] = useState<ProbeResult | null>(null);
-  const [replacingToken, setReplacingToken] = useState(false);
-  const scheme = useWatch({ control: methods.control, name: 'scheme' }) ?? 'https';
-  const tlsVerifyMode = useWatch({ control: methods.control, name: 'tlsVerifyMode' }) ?? 'verify';
-  const inboundSyncMode = useWatch({ control: methods.control, name: 'inboundSyncMode' }) ?? 'all';
-  const { data: outboundGroups } = useOutboundTagGroups({ excludeBlackhole: true });
+  const scheme = Form.useWatch('scheme', form) ?? 'https';
+  const tlsVerifyMode = Form.useWatch('tlsVerifyMode', form) ?? 'verify';
+  const inboundSyncMode = Form.useWatch('inboundSyncMode', form) ?? 'all';
 
-  // Outbounds and balancers share one picker (like the panel-outbound selector);
-  // when balancers exist they get a labeled group so it's clear the selection
-  // routes through a balancer. Empty falls back to the placeholder ("Direct
-  // connection") rather than a synthetic option, so it can't read as a second
-  // "direct" next to a real freedom outbound.
-  const outboundOptions = useMemo<
-    (
-      | { label: string; value: string }
-      | { label: string; options: { label: string; value: string }[] }
-    )[]
-  >(() => {
-    const outOpts = (outboundGroups?.outbounds ?? []).map((tag) => ({ label: tag, value: tag }));
-    if (!outboundGroups?.balancers.length) return outOpts;
-    return [
-      { label: t('pages.xray.Outbounds'), options: outOpts },
-      {
-        label: t('pages.xray.Balancers'),
-        options: outboundGroups.balancers.map((tag) => ({ label: tag, value: tag })),
-      },
-    ];
-  }, [outboundGroups, t]);
+  useEffect(() => {
+    if (!open) return;
+    const base = defaultValues();
+    const next: NodeFormValues = mode === 'edit' && node
+      ? {
+        ...base,
+        ...(node as unknown as Partial<NodeFormValues>),
+        id: node.id,
+        scheme: (node.scheme as 'http' | 'https') || base.scheme,
+        inboundSyncMode: (node.inboundSyncMode as 'all' | 'selected') || base.inboundSyncMode,
+        inboundTags: node.inboundTags ?? [],
+      }
+      : base;
+    if (next.scheme === 'http') next.tlsVerifyMode = 'skip';
+    form.resetFields();
+    form.setFieldsValue(next);
+    setInboundOptions((next.inboundTags || []).map((tag) => ({ tag })));
+    setTestResult(null);
+  }, [open, mode, node, form]);
 
   const title = useMemo(
     () => (mode === 'edit' ? t('pages.nodes.editNode') : t('pages.nodes.addNode')),
     [mode, t],
   );
 
-  const editingWithToken = initialValues.hasStoredToken;
-  const canEnterToken = !editingWithToken || replacingToken;
-
   function buildPayload(values: NodeFormValues): Partial<NodeRecord> {
-    const token = canEnterToken ? values.apiToken.trim() : '';
-    const payload: Partial<NodeRecord> = {
+    return {
       id: values.id || 0,
       name: values.name.trim(),
       remark: values.remark?.trim() || '',
@@ -190,24 +110,26 @@ function NodeFormSession({
       address: values.address.trim(),
       port: values.port,
       basePath: values.basePath.trim() || '/',
+      apiToken: values.apiToken.trim(),
       enable: values.enable,
       allowPrivateAddress: values.allowPrivateAddress,
       tlsVerifyMode: values.tlsVerifyMode,
       pinnedCertSha256: values.tlsVerifyMode === 'pin' ? values.pinnedCertSha256.trim() : '',
       inboundSyncMode: values.inboundSyncMode,
       inboundTags: values.inboundSyncMode === 'selected' ? values.inboundTags : [],
-      outboundTag: values.outboundTag || '',
     };
-    if (token) payload.apiToken = token;
-    return payload;
   }
 
   async function onTest() {
-    if (!(await methods.trigger(['name', 'address', 'port']))) return;
+    try {
+      await form.validateFields(['address', 'port']);
+    } catch {
+      return;
+    }
     setTesting(true);
     setTestResult(null);
     try {
-      const payload = buildPayload(methods.getValues());
+      const payload = buildPayload(form.getFieldsValue(true));
       const msg = await testConnection(payload);
       if (msg?.success && msg.obj) {
         setTestResult(msg.obj);
@@ -220,13 +142,17 @@ function NodeFormSession({
   }
 
   async function onFetchPin() {
-    if (!(await methods.trigger(['name', 'address', 'port']))) return;
+    try {
+      await form.validateFields(['address', 'port']);
+    } catch {
+      return;
+    }
     setFetchingPin(true);
     try {
-      const payload = buildPayload(methods.getValues());
+      const payload = buildPayload(form.getFieldsValue(true));
       const msg = await fetchFingerprint(payload);
       if (msg?.success && msg.obj) {
-        methods.setValue('pinnedCertSha256', msg.obj);
+        form.setFieldValue('pinnedCertSha256', msg.obj);
         messageApi.success(t('pages.nodes.pinFetched'));
       } else {
         messageApi.error(msg?.msg || t('pages.nodes.pinFetchFailed'));
@@ -237,10 +163,14 @@ function NodeFormSession({
   }
 
   async function onFetchInbounds() {
-    if (!(await methods.trigger(['name', 'address', 'port', 'apiToken']))) return;
+    try {
+      await form.validateFields(['name', 'address', 'port', 'apiToken']);
+    } catch {
+      return;
+    }
     setFetchingInbounds(true);
     try {
-      const msg = await fetchInbounds(buildPayload(methods.getValues()));
+      const msg = await fetchInbounds(buildPayload(form.getFieldsValue(true)));
       if (msg?.success && Array.isArray(msg.obj)) {
         setInboundOptions(msg.obj);
         messageApi.success(t('pages.nodes.inboundsLoaded', { count: msg.obj.length }));
@@ -262,17 +192,14 @@ function NodeFormSession({
     try {
       const payload = buildPayload(result.data);
       const test = await testConnection(payload);
-      if (!active.current) return;
       const probe = test?.success ? test.obj : null;
       if (!probe || probe.status !== 'online') {
-        setTestResult(
-          probe ?? { status: 'offline', error: test?.msg || t('pages.nodes.connectionFailed') },
-        );
+        setTestResult(probe ?? { status: 'offline', error: test?.msg || t('pages.nodes.connectionFailed') });
         return;
       }
       setTestResult(probe);
       const msg = await save(payload);
-      if (msg?.success && active.current) {
+      if (msg?.success) {
         onOpenChange(false);
       }
     } finally {
@@ -295,249 +222,205 @@ function NodeFormSession({
         cancelText={t('cancel')}
         mask={{ closable: false }}
         width="640px"
-        onOk={() => void methods.handleSubmit(onFinish)()}
+        onOk={() => form.submit()}
         onCancel={close}
       >
-        <FormProvider {...methods}>
-          <Form layout="vertical">
-            <Row gutter={16}>
-              <Col xs={24} md={12}>
-                <FormField
-                  label={t('pages.nodes.name')}
-                  name="name"
-                  rules={{ validate: rhfZodValidate(NodeFormSchema.shape.name) }}
-                >
-                  <Input placeholder={t('pages.nodes.namePlaceholder')} />
-                </FormField>
-              </Col>
-              <Col xs={24} md={12}>
-                <FormField label={t('pages.nodes.remark')} name="remark">
-                  <Input />
-                </FormField>
-              </Col>
-            </Row>
-
-            <Row gutter={16}>
-              <Col xs={24} md={6}>
-                <FormField
-                  label={t('pages.nodes.scheme')}
-                  name="scheme"
-                  onAfterChange={(value) => {
-                    if (value === 'http') methods.setValue('tlsVerifyMode', 'skip');
-                  }}
-                >
-                  <Select
-                    options={[
-                      { value: 'https', label: 'https' },
-                      { value: 'http', label: 'http' },
-                    ]}
-                  />
-                </FormField>
-              </Col>
-              <Col xs={24} md={12}>
-                <FormField
-                  label={t('pages.nodes.address')}
-                  name="address"
-                  rules={{ validate: rhfZodValidate(NodeFormSchema.shape.address) }}
-                >
-                  <Input placeholder={t('pages.nodes.addressPlaceholder')} />
-                </FormField>
-              </Col>
-              <Col xs={24} md={6}>
-                <FormField
-                  label={t('pages.nodes.port')}
-                  name="port"
-                  rules={{ validate: rhfZodValidate(NodeFormSchema.shape.port) }}
-                >
-                  <InputNumber min={1} max={65535} style={{ width: '100%' }} />
-                </FormField>
-              </Col>
-            </Row>
-
-            <Row gutter={16}>
-              <Col xs={24} md={12}>
-                <FormField label={t('pages.nodes.basePath')} name="basePath">
-                  <Input placeholder="/" />
-                </FormField>
-              </Col>
-              <Col xs={24} md={12}>
-                <FormField label={t('pages.nodes.enable')} name="enable" valueProp="checked">
-                  <Switch />
-                </FormField>
-              </Col>
-            </Row>
-
-            <FormField
-              label={t('pages.nodes.allowPrivateAddress')}
-              name="allowPrivateAddress"
-              valueProp="checked"
-              tooltip={t('pages.nodes.allowPrivateAddressHint')}
-            >
-              <Switch />
-            </FormField>
-
-            <FormField
-              label={t('pages.nodes.tlsVerifyMode')}
-              name="tlsVerifyMode"
-              tooltip={t('pages.nodes.tlsVerifyModeHint')}
-            >
-              <Select
-                disabled={scheme === 'http'}
-                options={[
-                  { value: 'verify', label: t('pages.nodes.tlsVerify') },
-                  { value: 'pin', label: t('pages.nodes.tlsPin') },
-                  { value: 'skip', label: t('pages.nodes.tlsSkip') },
-                  { value: 'mtls', label: t('pages.nodes.tlsMtls') },
-                ]}
-              />
-            </FormField>
-
-            {tlsVerifyMode === 'skip' && (
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 16 }}
-                title={t('pages.nodes.tlsSkipWarning')}
-              />
-            )}
-
-            {tlsVerifyMode === 'mtls' && (
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 16 }}
-                title={t('pages.nodes.mtlsFormHint')}
-              />
-            )}
-
-            {tlsVerifyMode === 'pin' && (
-              <FormField
-                label={t('pages.nodes.pinnedCert')}
-                name="pinnedCertSha256"
-                tooltip={t('pages.nodes.pinnedCertHint')}
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={defaultValues()}
+          onFinish={onFinish}
+        >
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label={t('pages.nodes.name')}
+                name="name"
+                rules={[antdRule(NodeFormSchema.shape.name, t)]}
               >
-                <Input.Search
-                  placeholder={t('pages.nodes.pinnedCertPlaceholder')}
-                  enterButton={t('pages.nodes.fetchPin')}
-                  loading={fetchingPin}
-                  onSearch={onFetchPin}
-                />
-              </FormField>
-            )}
-
-            {editingWithToken && (
-              <Form.Item extra={t('pages.nodes.apiTokenKeepHint')}>
-                <Checkbox
-                  checked={replacingToken}
-                  onChange={(event) => {
-                    methods.setValue('apiToken', '');
-                    setReplacingToken(event.target.checked);
-                    setTestResult(null);
-                  }}
-                >
-                  {t('pages.nodes.apiTokenReplace')}
-                </Checkbox>
+                <Input placeholder={t('pages.nodes.namePlaceholder')} />
               </Form.Item>
-            )}
-            {canEnterToken && (
-              <FormField
-                label={t('pages.nodes.apiToken')}
-                name="apiToken"
-                rules={{ validate: rhfZodValidate(NodeFormSchema.shape.apiToken) }}
-                tooltip={t('pages.nodes.apiTokenHint')}
-              >
-                <NodeTokenInput placeholder={t('pages.nodes.apiTokenPlaceholder')} />
-              </FormField>
-            )}
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item label={t('pages.nodes.remark')} name="remark">
+                <Input />
+              </Form.Item>
+            </Col>
+          </Row>
 
-            <FormField
-              label={t('pages.nodes.outboundTag')}
-              name="outboundTag"
-              tooltip={t('pages.nodes.outboundTagHint')}
-              transform={{ input: (v) => (v as string) || undefined }}
-            >
-              <Select
-                allowClear
-                showSearch
-                placeholder={t('pages.nodes.outboundTagPlaceholder')}
-                options={outboundOptions}
-              />
-            </FormField>
-
-            <FormField
-              label={t('pages.nodes.inboundSyncMode')}
-              name="inboundSyncMode"
-              tooltip={t('pages.nodes.inboundSyncModeHint')}
-            >
-              <Select
-                options={[
-                  { value: 'all', label: t('pages.nodes.allInbounds') },
-                  { value: 'selected', label: t('pages.nodes.selectedInbounds') },
-                ]}
-              />
-            </FormField>
-
-            {inboundSyncMode === 'selected' && (
-              <FormField
-                label={t('pages.nodes.inboundTags')}
-                name="inboundTags"
-                tooltip={t('pages.nodes.inboundTagsHint')}
-              >
+          <Row gutter={16}>
+            <Col xs={24} md={6}>
+              <Form.Item label={t('pages.nodes.scheme')} name="scheme">
                 <Select
-                  mode="multiple"
-                  tagRender={selectTagRender}
-                  allowClear
-                  loading={fetchingInbounds}
-                  placeholder={t('pages.nodes.inboundTagsPlaceholder')}
-                  popupRender={(menu) => (
-                    <>
-                      <Button
-                        type="text"
-                        block
-                        loading={fetchingInbounds}
-                        onClick={onFetchInbounds}
-                      >
-                        {t('pages.nodes.loadInbounds')}
-                      </Button>
-                      {menu}
-                    </>
-                  )}
-                  options={inboundOptions.map((inbound) => ({
-                    value: inbound.tag,
-                    label: `${inbound.remark || inbound.tag}${inbound.protocol ? ` (${inbound.protocol}:${inbound.port || 0})` : ''}`,
-                  }))}
+                  options={[
+                    { value: 'https', label: 'https' },
+                    { value: 'http', label: 'http' },
+                  ]}
+                  onChange={(value) => {
+                    if (value === 'http') form.setFieldValue('tlsVerifyMode', 'skip');
+                  }}
                 />
-              </FormField>
-            )}
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label={t('pages.nodes.address')}
+                name="address"
+                rules={[antdRule(NodeFormSchema.shape.address, t)]}
+              >
+                <Input placeholder={t('pages.nodes.addressPlaceholder')} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={6}>
+              <Form.Item
+                label={t('pages.nodes.port')}
+                name="port"
+                rules={[antdRule(NodeFormSchema.shape.port, t)]}
+              >
+                <InputNumber min={1} max={65535} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
 
-            <div className="test-row">
-              <Button type="default" loading={testing} onClick={onTest}>
-                {t('pages.nodes.testConnection')}
-              </Button>
-              {testResult && (
-                <div className="test-result">
-                  {testResult.status === 'online' ? (
-                    <Alert
-                      type="success"
-                      showIcon
-                      title={t('pages.nodes.connectionOk', { ms: testResult.latencyMs })}
-                      description={
-                        testResult.xrayVersion ? `Xray ${testResult.xrayVersion}` : undefined
-                      }
-                    />
-                  ) : (
-                    <Alert
-                      type="error"
-                      showIcon
-                      title={t('pages.nodes.connectionFailed')}
-                      description={testResult.error}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          </Form>
-        </FormProvider>
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item label={t('pages.nodes.basePath')} name="basePath">
+                <Input placeholder="/" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label={t('pages.nodes.enable')}
+                name="enable"
+                valuePropName="checked"
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Form.Item
+            label={t('pages.nodes.allowPrivateAddress')}
+            name="allowPrivateAddress"
+            valuePropName="checked"
+            extra={t('pages.nodes.allowPrivateAddressHint')}
+          >
+            <Switch />
+          </Form.Item>
+
+          <Form.Item
+            label={t('pages.nodes.tlsVerifyMode')}
+            name="tlsVerifyMode"
+            extra={t('pages.nodes.tlsVerifyModeHint')}
+          >
+            <Select
+              disabled={scheme === 'http'}
+              options={[
+                { value: 'verify', label: t('pages.nodes.tlsVerify') },
+                { value: 'pin', label: t('pages.nodes.tlsPin') },
+                { value: 'skip', label: t('pages.nodes.tlsSkip') },
+              ]}
+            />
+          </Form.Item>
+
+          {tlsVerifyMode === 'skip' && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title={t('pages.nodes.tlsSkipWarning')}
+            />
+          )}
+
+          {tlsVerifyMode === 'pin' && (
+            <Form.Item
+              label={t('pages.nodes.pinnedCert')}
+              name="pinnedCertSha256"
+              extra={t('pages.nodes.pinnedCertHint')}
+            >
+              <Input.Search
+                placeholder={t('pages.nodes.pinnedCertPlaceholder')}
+                enterButton={t('pages.nodes.fetchPin')}
+                loading={fetchingPin}
+                onSearch={onFetchPin}
+              />
+            </Form.Item>
+          )}
+
+          <Form.Item
+            label={t('pages.nodes.apiToken')}
+            name="apiToken"
+            rules={[antdRule(NodeFormSchema.shape.apiToken, t)]}
+            extra={t('pages.nodes.apiTokenHint')}
+          >
+            <Input.Password placeholder={t('pages.nodes.apiTokenPlaceholder')} />
+          </Form.Item>
+
+          <Form.Item
+            label={t('pages.nodes.inboundSyncMode')}
+            name="inboundSyncMode"
+            extra={t('pages.nodes.inboundSyncModeHint')}
+          >
+            <Select
+              options={[
+                { value: 'all', label: t('pages.nodes.allInbounds') },
+                { value: 'selected', label: t('pages.nodes.selectedInbounds') },
+              ]}
+            />
+          </Form.Item>
+
+          {inboundSyncMode === 'selected' && (
+            <Form.Item
+              label={t('pages.nodes.inboundTags')}
+              name="inboundTags"
+              extra={t('pages.nodes.inboundTagsHint')}
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                loading={fetchingInbounds}
+                placeholder={t('pages.nodes.inboundTagsPlaceholder')}
+                popupRender={(menu) => (
+                  <>
+                    <Button type="text" block loading={fetchingInbounds} onClick={onFetchInbounds}>
+                      {t('pages.nodes.loadInbounds')}
+                    </Button>
+                    {menu}
+                  </>
+                )}
+                options={inboundOptions.map((inbound) => ({
+                  value: inbound.tag,
+                  label: `${inbound.remark || inbound.tag}${inbound.protocol ? ` (${inbound.protocol}:${inbound.port || 0})` : ''}`,
+                }))}
+              />
+            </Form.Item>
+          )}
+
+          <div className="test-row">
+            <Button type="default" loading={testing} onClick={onTest}>
+              {t('pages.nodes.testConnection')}
+            </Button>
+            {testResult && (
+              <div className="test-result">
+                {testResult.status === 'online' ? (
+                  <Alert
+                    type="success"
+                    showIcon
+                    title={t('pages.nodes.connectionOk', { ms: testResult.latencyMs })}
+                    description={testResult.xrayVersion ? `Xray ${testResult.xrayVersion}` : undefined}
+                  />
+                ) : (
+                  <Alert
+                    type="error"
+                    showIcon
+                    title={t('pages.nodes.connectionFailed')}
+                    description={testResult.error}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </Form>
       </Modal>
     </>
   );

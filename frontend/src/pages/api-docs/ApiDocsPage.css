@@ -1,21 +1,21 @@
 .api-docs-page.is-dark {
-  --sw-bg: #120a0b;
-  --sw-bg-soft: #1a0d10;
-  --sw-bg-input: #0b0506;
-  --sw-bg-code: #060203;
+  --sw-bg: #1f2026;
+  --sw-bg-soft: #25272e;
+  --sw-bg-input: #15161a;
+  --sw-bg-code: #0d0e12;
   --sw-border: rgba(255, 255, 255, 0.08);
   --sw-border-strong: rgba(255, 255, 255, 0.15);
   --sw-text: rgba(255, 255, 255, 0.88);
   --sw-text-muted: rgba(255, 255, 255, 0.6);
   --sw-text-dim: rgba(255, 255, 255, 0.45);
-  --sw-accent: #ff4d5e;
+  --sw-accent: #58a6ff;
   color-scheme: dark;
 }
 
 .api-docs-page.is-dark.is-ultra {
-  --sw-bg: #070304;
-  --sw-bg-soft: #110809;
-  --sw-bg-input: #050203;
+  --sw-bg: #0a0a0d;
+  --sw-bg-soft: #131316;
+  --sw-bg-input: #050507;
   --sw-bg-code: #000;
   --sw-border: rgba(255, 255, 255, 0.06);
   --sw-border-strong: rgba(255, 255, 255, 0.12);
@@ -42,28 +42,6 @@
   border-radius: 8px;
   border: 1px solid var(--ant-color-border-secondary);
   overflow: hidden;
-}
-
-.api-docs-page .websocket-events {
-  padding: 20px;
-  background: var(--bg-card);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 8px;
-}
-
-.api-docs-page .swagger-ui .section-tabs {
-  margin-top: 20px;
-}
-
-.api-docs-page .websocket-events pre {
-  margin: 0;
-  padding: 12px;
-  max-height: 360px;
-  overflow: auto;
-  color: var(--sw-text, inherit);
-  background: var(--sw-bg-code, var(--ant-color-fill-quaternary));
-  border-radius: 6px;
-  font-size: 12px;
 }
 
 .api-docs-page .swagger-ui {
@@ -174,11 +152,11 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
-.api-docs-page.is-dark .swagger-ui input[type='text'],
-.api-docs-page.is-dark .swagger-ui input[type='password'],
-.api-docs-page.is-dark .swagger-ui input[type='search'],
-.api-docs-page.is-dark .swagger-ui input[type='email'],
-.api-docs-page.is-dark .swagger-ui input[type='file'],
+.api-docs-page.is-dark .swagger-ui input[type=text],
+.api-docs-page.is-dark .swagger-ui input[type=password],
+.api-docs-page.is-dark .swagger-ui input[type=search],
+.api-docs-page.is-dark .swagger-ui input[type=email],
+.api-docs-page.is-dark .swagger-ui input[type=file],
 .api-docs-page.is-dark .swagger-ui textarea {
   background: var(--sw-bg-input);
   color: var(--sw-text);
@@ -292,7 +270,7 @@
 }
 
 .api-docs-page.is-dark .swagger-ui .btn.execute:hover {
-  background: #ff7a87;
+  background: #79b9ff;
 }
 
 .api-docs-page.is-dark .swagger-ui .btn.authorize {
@@ -376,7 +354,7 @@
 }
 
 .api-docs-page.is-dark .swagger-ui a:hover {
-  color: #ff7a87;
+  color: #79b9ff;
 }
 
 .api-docs-page.is-dark .swagger-ui .info .title small {

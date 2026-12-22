@@ -1,19 +1,9 @@
 import { Tooltip } from 'antd';
 
-import { splitMatcherCsv } from './helpers';
+import { csv } from './helpers';
 
-export default function CriterionRow({
-  label,
-  value,
-  values,
-  title,
-}: {
-  label: string;
-  value?: string;
-  values?: string[];
-  title: string;
-}) {
-  const parts = values ?? splitMatcherCsv(value);
+export default function CriterionRow({ label, value, values, title }: { label: string; value?: string; values?: string[]; title: string }) {
+  const parts = values ?? csv(value);
   if (parts.length === 0) return null;
   return (
     <Tooltip title={title}>

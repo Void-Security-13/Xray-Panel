@@ -2,18 +2,15 @@ package panel
 
 import (
 	"errors"
-	"fmt"
-	"time"
-
-	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
 	ldaputil "github.com/mhsanaei/3x-ui/v3/internal/util/ldap"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/totp"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/xlzd/gotp"
+	"gorm.io/gorm"
 )
 
 // UserService provides business logic for user management and authentication.
@@ -37,19 +34,6 @@ func (s *UserService) GetFirstUser() (*model.User, error) {
 	return user, nil
 }
 
-// HasDefaultCredential reports that nobody has chosen the login yet: a database
-// holds no user before the first start, and an older one may still hold admin/admin.
-func (s *UserService) HasDefaultCredential() (bool, error) {
-	user, err := s.GetFirstUser()
-	if database.IsNotFound(err) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return user.Username == "admin" && crypto.CheckPasswordHash(user.Password, "admin"), nil
-}
-
 func (s *UserService) CheckUser(username string, password string, twoFactorCode string) (*model.User, error) {
 	db := database.GetDB()
 
@@ -59,7 +43,7 @@ func (s *UserService) CheckUser(username string, password string, twoFactorCode 
 		Where("username = ?", username).
 		First(user).
 		Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if err == gorm.ErrRecordNotFound {
 		return nil, errors.New("invalid credentials")
 	} else if err != nil {
 		logger.Warning("check user err:", err)
@@ -75,7 +59,6 @@ func (s *UserService) CheckUser(username string, password string, twoFactorCode 
 		host, _ := s.settingService.GetLdapHost()
 		port, _ := s.settingService.GetLdapPort()
 		useTLS, _ := s.settingService.GetLdapUseTLS()
-		skipVerify, _ := s.settingService.GetLdapInsecureSkipVerify()
 		bindDN, _ := s.settingService.GetLdapBindDN()
 		ldapPass, _ := s.settingService.GetLdapPassword()
 		baseDN, _ := s.settingService.GetLdapBaseDN()
@@ -83,15 +66,14 @@ func (s *UserService) CheckUser(username string, password string, twoFactorCode 
 		userAttr, _ := s.settingService.GetLdapUserAttr()
 
 		cfg := ldaputil.Config{
-			Host:               host,
-			Port:               port,
-			UseTLS:             useTLS,
-			InsecureSkipVerify: skipVerify,
-			BindDN:             bindDN,
-			Password:           ldapPass,
-			BaseDN:             baseDN,
-			UserFilter:         userFilter,
-			UserAttr:           userAttr,
+			Host:       host,
+			Port:       port,
+			UseTLS:     useTLS,
+			BindDN:     bindDN,
+			Password:   ldapPass,
+			BaseDN:     baseDN,
+			UserFilter: userFilter,
+			UserAttr:   userAttr,
 		}
 		ok, err := ldaputil.AuthenticateUser(cfg, username, password)
 		if err != nil || !ok {
@@ -107,12 +89,13 @@ func (s *UserService) CheckUser(username string, password string, twoFactorCode 
 
 	if twoFactorEnable {
 		twoFactorToken, err := s.settingService.GetTwoFactorToken()
+
 		if err != nil {
 			logger.Warning("check two factor token err:", err)
 			return nil, err
 		}
 
-		if !totp.VerifyWithSkew(twoFactorToken, twoFactorCode, time.Now()) {
+		if gotp.NewDefaultTOTP(twoFactorToken).Now() != twoFactorCode {
 			return nil, errors.New("invalid 2fa code")
 		}
 	}
@@ -128,53 +111,37 @@ func (s *UserService) BumpLoginEpoch() error {
 		Error
 }
 
-var ErrUserEpochConflict = errors.New("user session epoch changed; please sign in again")
-
-// UpdateUserWithEpoch commits credentials and their 2FA reset only at the
-// authenticated epoch, returning the epoch created by this write.
-func (s *UserService) UpdateUserWithEpoch(id int, expectedEpoch int64, username, password string) (int64, error) {
-	if len(username) > MaxUsernameLength {
-		return 0, fmt.Errorf("username can not be longer than %d bytes", MaxUsernameLength)
-	}
-	if username == "" || password == "" {
-		return 0, errors.New("username and password must not be empty")
-	}
+func (s *UserService) UpdateUser(id int, username string, password string) error {
 	db := database.GetDB()
 	hashedPassword, err := crypto.HashPasswordAsBcrypt(password)
+
 	if err != nil {
-		return 0, err
+		return err
 	}
 
-	nextEpoch := expectedEpoch + 1
-	err = db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(model.User{}).
-			Where("id = ? AND login_epoch = ?", id, expectedEpoch).
-			Updates(map[string]any{
-				"username":    username,
-				"password":    hashedPassword,
-				"login_epoch": nextEpoch,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrUserEpochConflict
-		}
-		return s.settingService.ResetTwoFactorOnCredentialUpdate(tx)
-	})
+	twoFactorEnable, err := s.settingService.GetTwoFactorEnable()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	service.InvalidateSettingKey("twoFactorEnable")
-	service.InvalidateSettingKey("twoFactorToken")
-	return nextEpoch, nil
+
+	if twoFactorEnable {
+		s.settingService.SetTwoFactorEnable(false)
+		s.settingService.SetTwoFactorToken("")
+	}
+
+	return db.Model(model.User{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"username":    username,
+			"password":    hashedPassword,
+			"login_epoch": gorm.Expr("login_epoch + 1"),
+		}).
+		Error
 }
 
 func (s *UserService) UpdateFirstUser(username string, password string) error {
 	if username == "" {
 		return errors.New("username can not be empty")
-	} else if len(username) > MaxUsernameLength {
-		return fmt.Errorf("username can not be longer than %d bytes", MaxUsernameLength)
 	} else if password == "" {
 		return errors.New("password can not be empty")
 	}
@@ -199,7 +166,3 @@ func (s *UserService) UpdateFirstUser(username string, password string) error {
 	user.LoginEpoch++
 	return db.Save(user).Error
 }
-
-// MaxUsernameLength bounds a panel username: the login route refuses longer names before
-// logging or recording them, so no stored name may exceed it.
-const MaxUsernameLength = 256

@@ -1,4 +1,4 @@
-.inbound-row-actions {
+.action-buttons {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -15,17 +15,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.inbound-card .row-action-trigger {
+.row-action-trigger {
   font-size: 20px;
+  cursor: pointer;
 }
 
-.client-badge-emails {
+.client-email-list {
   max-height: 200px;
   overflow-y: auto;
   min-width: 150px;
 }
 
-.client-badge-emails > div {
+.client-email-list > div {
   padding: 2px 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
@@ -79,7 +80,25 @@
   background: color-mix(in srgb, var(--ant-color-primary) 6%, transparent);
 }
 
-.inbound-card .card-head {
+.card-bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 8px;
+}
+
+.bulk-count {
+  font-size: 12px;
+  background: color-mix(in srgb, var(--ant-color-primary) 12%, transparent);
+  color: var(--ant-color-primary);
+  padding: 1px 8px;
+  border-radius: 10px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
   user-select: none;
 }
@@ -89,10 +108,20 @@
   opacity: 0.6;
 }
 
-.inbound-card .tag-name {
+.tag-name {
   font-weight: 600;
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .card-stats {
@@ -121,6 +150,16 @@
   margin: 0;
 }
 
+.card-empty {
+  text-align: center;
+  color: var(--ant-color-text-secondary);
+  padding: 24px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 768px) {
   .inbounds-page .ant-card-head {
     padding: 0 12px;
@@ -140,31 +179,4 @@
     font-size: 22px;
     padding: 4px;
   }
-}
-
-.inbound-remark-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-
-.inbound-remark {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.inbound-host-remarks {
-  font-size: 11px;
-  font-weight: 400;
-  opacity: 0.65;
-  line-height: 1.2;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: default;
 }

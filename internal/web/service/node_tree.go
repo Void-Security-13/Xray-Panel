@@ -42,9 +42,6 @@ func (s *NodeService) LocalDescendants() ([]model.NodeSummary, error) {
 			XrayVersion:   n.XrayVersion,
 			XrayState:     n.XrayState,
 			XrayError:     n.XrayError,
-			BasePath:      n.BasePath,
-			Enabled:       &n.Enable,
-			Telemetry:     liveNodeTelemetry(n, time.Now()),
 		})
 	}
 	return out, nil
@@ -62,7 +59,6 @@ func (s *NodeService) RefreshDescendants(ctx context.Context, n *model.Node) {
 	if n == nil {
 		return
 	}
-	generation := database.ConnectionGeneration()
 	mgr := runtime.GetManager()
 	if mgr == nil {
 		return
@@ -75,90 +71,30 @@ func (s *NodeService) RefreshDescendants(ctx context.Context, n *model.Node) {
 	if err != nil {
 		return
 	}
-	now := time.Now().UnixMilli()
-	for i := range summaries {
-		if sample := summaries[i].Telemetry; sample != nil && sample.SampleAgeMillis != nil {
-			sample.SampledAt = now - min(max(0, *sample.SampleAgeMillis), nodeTelemetryFreshness.Milliseconds())
-		}
-	}
 	nodeDescendantsMu.Lock()
-	defer nodeDescendantsMu.Unlock()
-	if ctx.Err() != nil || generation != database.ConnectionGeneration() {
-		return
-	}
 	if len(summaries) == 0 {
 		delete(nodeDescendantsCache, n.Id)
 	} else {
 		nodeDescendantsCache[n.Id] = summaries
 	}
-}
-
-// MarkDescendantsUnreachable keeps host identities while invalidating the last observations.
-func (s *NodeService) MarkDescendantsUnreachable(nodeID int) {
-	nodeDescendantsMu.Lock()
-	for i := range nodeDescendantsCache[nodeID] {
-		nodeDescendantsCache[nodeID][i] = unavailableDescendant(nodeDescendantsCache[nodeID][i])
-	}
 	nodeDescendantsMu.Unlock()
 }
 
-func unavailableDescendant(summary model.NodeSummary) model.NodeSummary {
-	summary.Status = "unknown"
-	summary.Telemetry = nil
-	summary.XrayState = ""
-	summary.XrayError = ""
-	return summary
-}
-
-// PruneNodeDescendants removes deleted branches and invalidates disabled branches' samples.
-func (s *NodeService) PruneNodeDescendants(nodes []*model.Node) {
-	enabled := make(map[int]bool, len(nodes))
-	for _, n := range nodes {
-		enabled[n.Id] = n.Enable
-	}
+// ClearDescendants drops a node's cached sub-node summaries (its probe failed).
+func (s *NodeService) ClearDescendants(nodeID int) {
 	nodeDescendantsMu.Lock()
-	for nodeID := range nodeDescendantsCache {
-		if active, registered := enabled[nodeID]; !registered {
-			delete(nodeDescendantsCache, nodeID)
-		} else if !active {
-			for i, summary := range nodeDescendantsCache[nodeID] {
-				nodeDescendantsCache[nodeID][i] = unavailableDescendant(summary)
-			}
-		}
-	}
+	delete(nodeDescendantsCache, nodeID)
 	nodeDescendantsMu.Unlock()
 }
 
-func cachedDescendants(nodes []*model.Node) []model.NodeSummary {
+func cachedDescendants() []model.NodeSummary {
 	nodeDescendantsMu.RLock()
 	defer nodeDescendantsMu.RUnlock()
 	out := make([]model.NodeSummary, 0)
-	for _, parent := range nodes {
-		for _, summary := range nodeDescendantsCache[parent.Id] {
-			if !parent.Enable || parent.Status == "offline" {
-				summary = unavailableDescendant(summary)
-			}
-			out = append(out, summary)
-		}
+	for _, list := range nodeDescendantsCache {
+		out = append(out, list...)
 	}
 	return out
-}
-
-func preferDescendantObservation(candidate, current *model.Node, now time.Time) bool {
-	next, previous := liveNodeTelemetry(candidate, now), liveNodeTelemetry(current, now)
-	if next != nil {
-		return previous == nil || next.SampledAt > previous.SampledAt
-	}
-	if previous != nil {
-		return false
-	}
-	candidateOnline := candidate.Enable && candidate.Status == "online"
-	currentOnline := current.Enable && current.Status == "online"
-	if candidateOnline != currentOnline {
-		return candidateOnline
-	}
-	// A known state is more informative than the placeholder from a lost branch.
-	return current.Status == "unknown" && candidate.Status != "unknown"
 }
 
 // GetNodeTree returns the direct nodes plus any transitive sub-nodes learned
@@ -166,16 +102,11 @@ func preferDescendantObservation(candidate, current *model.Node, now time.Time) 
 // it physically hosts (#4983). Direct nodes carry the master's own GUID as
 // ParentGuid; a transitive node carries its parent node's GUID. Transitive
 // nodes are read-only projections (Id == 0). Used by the Nodes page and the
-// heartbeat broadcast — never for probing/syncing, which stay on ListOperational.
+// heartbeat broadcast — never for probing/syncing, which stay on GetAll.
 func (s *NodeService) GetNodeTree() ([]*model.Node, error) {
-	nodes, _, _, err := s.getNodeTreeWithCounts(false)
-	return nodes, err
-}
-
-func (s *NodeService) getNodeTreeWithCounts(overview bool) ([]*model.Node, NodeFleetCounts, NodeFleetCounts, error) {
-	nodes, err := s.ListOperational()
-	if err != nil || len(nodes) == 0 {
-		return nodes, NodeFleetCounts{}, NodeFleetCounts{}, err
+	nodes, err := s.GetAll()
+	if err != nil {
+		return nodes, err
 	}
 	selfGuid, _ := (&SettingService{}).GetPanelGuid()
 	directGuids := make(map[string]struct{}, len(nodes))
@@ -186,17 +117,20 @@ func (s *NodeService) getNodeTreeWithCounts(overview bool) ([]*model.Node, NodeF
 		}
 	}
 
-	now := time.Now()
-	indexByGUID := make(map[string]int)
+	seen := make(map[string]struct{})
 	var transitive []*model.Node
-	for _, sum := range cachedDescendants(nodes) {
-		if sum.Guid == "" || sum.Guid == selfGuid {
+	for _, sum := range cachedDescendants() {
+		if sum.Guid == "" {
 			continue
 		}
 		if _, ok := directGuids[sum.Guid]; ok {
 			continue // already shown as a direct node
 		}
-		descendant := &model.Node{
+		if _, ok := seen[sum.Guid]; ok {
+			continue
+		}
+		seen[sum.Guid] = struct{}{}
+		transitive = append(transitive, &model.Node{
 			Guid:          sum.Guid,
 			ParentGuid:    sum.ParentGuid,
 			Name:          sum.Name,
@@ -211,41 +145,86 @@ func (s *NodeService) getNodeTreeWithCounts(overview bool) ([]*model.Node, NodeF
 			XrayState:     sum.XrayState,
 			XrayError:     sum.XrayError,
 			Transitive:    true,
-			Enable:        sum.Enabled == nil || *sum.Enabled,
-			BasePath:      sum.BasePath,
-			Telemetry:     sum.Telemetry,
-		}
-		if index, ok := indexByGUID[sum.Guid]; ok {
-			// Replace in place to preserve row order. Equal observations keep
-			// the first parent (ListOperational orders parents by ascending ID).
-			if preferDescendantObservation(descendant, transitive[index], now) {
-				transitive[index] = descendant
+		})
+	}
+	if len(transitive) == 0 {
+		return nodes, nil
+	}
+
+	all := make([]*model.Node, 0, len(nodes)+len(transitive))
+	all = append(all, nodes...)
+	all = append(all, transitive...)
+	s.recountByGuid(all, selfGuid)
+	return all, nil
+}
+
+// recountByGuid recomputes InboundCount/OnlineCount/DepletedCount for every node
+// in the tree, keyed by the GUID that physically hosts each inbound, so a direct
+// node shows only its own inbounds and each transitive node shows its own
+// (#4983). In a flat topology the per-GUID and per-node-id counts coincide, so
+// this only changes behaviour once a transitive node exists.
+func (s *NodeService) recountByGuid(nodes []*model.Node, selfGuid string) {
+	db := database.GetDB()
+	type ibRow struct {
+		Id             int
+		NodeID         *int   `gorm:"column:node_id"`
+		OriginNodeGuid string `gorm:"column:origin_node_guid"`
+	}
+	var ibRows []ibRow
+	if err := db.Table("inbounds").Select("id, node_id, origin_node_guid").Scan(&ibRows).Error; err != nil {
+		return
+	}
+	effByInbound := make(map[int]string, len(ibRows))
+	inboundCountByGuid := make(map[string]int)
+	ids := make([]int, 0, len(ibRows))
+	for _, r := range ibRows {
+		guid := r.OriginNodeGuid
+		if guid == "" {
+			if r.NodeID != nil {
+				guid = synthNodeGuid(*r.NodeID)
+			} else {
+				guid = selfGuid
 			}
-			continue
 		}
-		indexByGUID[sum.Guid] = len(transitive)
-		transitive = append(transitive, descendant)
+		effByInbound[r.Id] = guid
+		inboundCountByGuid[guid]++
+		ids = append(ids, r.Id)
 	}
-	all := append(nodes, transitive...)
-	master, fleet, err := s.countNodeFleet(all, selfGuid, overview)
-	return all, master, fleet, err
-}
 
-func (s *NodeService) GetNodeTreeView() ([]*NodeView, error) {
-	nodes, err := s.GetNodeTree()
-	if err != nil {
-		return nil, err
-	}
-	return nodeTreeViews(nodes), nil
-}
-
-func nodeTreeViews(nodes []*model.Node) []*NodeView {
-	views := toNodeViews(nodes)
-	now := time.Now()
-	for _, view := range views {
-		if view.LastHeartbeat > 0 && !view.Transitive {
-			view.HeartbeatAgeMillis = new(max(0, now.Sub(time.Unix(view.LastHeartbeat, 0)).Milliseconds()))
+	now := time.Now().UnixMilli()
+	depletedByGuid := make(map[string]int)
+	if len(ids) > 0 {
+		type tRow struct {
+			InboundID  int `gorm:"column:inbound_id"`
+			Enable     bool
+			Total      int64
+			Up         int64
+			Down       int64
+			ExpiryTime int64 `gorm:"column:expiry_time"`
+		}
+		var tRows []tRow
+		if err := db.Table("client_traffics").
+			Select("inbound_id, enable, total, up, down, expiry_time").
+			Where("inbound_id IN ?", ids).Scan(&tRows).Error; err == nil {
+			for _, row := range tRows {
+				guid, ok := effByInbound[row.InboundID]
+				if !ok {
+					continue
+				}
+				expired := row.ExpiryTime > 0 && row.ExpiryTime <= now
+				exhausted := row.Total > 0 && row.Up+row.Down >= row.Total
+				if expired || exhausted || !row.Enable {
+					depletedByGuid[guid]++
+				}
+			}
 		}
 	}
-	return views
+
+	onlineByGuid := s.onlineEmailsByGuid()
+	for _, n := range nodes {
+		guid := effectiveNodeGuid(n)
+		n.InboundCount = inboundCountByGuid[guid]
+		n.OnlineCount = len(onlineByGuid[guid])
+		n.DepletedCount = depletedByGuid[guid]
+	}
 }

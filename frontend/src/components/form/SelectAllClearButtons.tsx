@@ -1,23 +1,27 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from 'antd';
 
-interface SelectAllClearButtonsProps<T extends string | number = number> {
-  options: Array<{ value: T }>;
-  value: T[];
-  onChange: (value: T[]) => void;
+interface Option {
+  value: number;
+}
+
+interface SelectAllClearButtonsProps {
+  options: Option[];
+  value: number[];
+  onChange: (value: number[]) => void;
   /** Override the default "Select all" label (defaults to the inbound copy). */
   selectAllLabel?: string;
   /** Override the default "Clear all" label (defaults to the inbound copy). */
   clearLabel?: string;
 }
 
-export default function SelectAllClearButtons<T extends string | number = number>({
+export default function SelectAllClearButtons({
   options,
   value,
   onChange,
   selectAllLabel,
   clearLabel,
-}: SelectAllClearButtonsProps<T>) {
+}: SelectAllClearButtonsProps) {
   const { t } = useTranslation();
 
   const optionValues = options.map((o) => o.value);
@@ -35,7 +39,11 @@ export default function SelectAllClearButtons<T extends string | number = number
       >
         {selectAllLabel ?? t('pages.clients.selectAllInbounds')}
       </Button>
-      <Button size="small" disabled={value.length === 0} onClick={() => onChange([])}>
+      <Button
+        size="small"
+        disabled={value.length === 0}
+        onClick={() => onChange([])}
+      >
         {clearLabel ?? t('pages.clients.clearAllInbounds')}
       </Button>
     </div>

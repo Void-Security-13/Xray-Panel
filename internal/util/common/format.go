@@ -1,8 +1,7 @@
 package common
 
 import (
-	"strconv"
-	"unicode/utf8"
+	"fmt"
 )
 
 // FormatTraffic formats traffic bytes into human-readable units (B, KB, MB, GB, TB, PB).
@@ -15,21 +14,5 @@ func FormatTraffic(trafficBytes int64) string {
 		size /= 1024
 		unitIndex++
 	}
-	return strconv.FormatFloat(size, 'f', 2, 64) + units[unitIndex]
-}
-
-// maxStatusTextBytes bounds an error text a third party shapes before it is stored as a
-// row's status; legitimate messages are a line or two.
-const maxStatusTextBytes = 1024
-
-// TruncateStatusText cuts s to maxStatusTextBytes on a UTF-8 boundary.
-func TruncateStatusText(s string) string {
-	if len(s) <= maxStatusTextBytes {
-		return s
-	}
-	cut := maxStatusTextBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "... (truncated)"
+	return fmt.Sprintf("%.2f%s", size, units[unitIndex])
 }

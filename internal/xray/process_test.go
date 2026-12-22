@@ -3,67 +3,17 @@
 package xray
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/op/go-logging"
-
 	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/op/go-logging"
 )
-
-func TestWriteFileAtomicModeAndRenameFailure(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	if err := writeFileAtomic(path, []byte("new"), 0o600); err != nil {
-		t.Fatalf("writeFileAtomic: %v", err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if string(data) != "new" {
-		t.Fatalf("content = %q, want new", data)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
-	}
-
-	originalRename := renameFile
-	renameFile = func(_, _ string) error { return errors.New("injected rename failure") }
-	t.Cleanup(func() { renameFile = originalRename })
-	if err := writeFileAtomic(path, []byte("partial"), 0o600); err == nil {
-		t.Fatal("rename failure = nil")
-	}
-	data, err = os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read preserved file: %v", err)
-	}
-	if string(data) != "new" {
-		t.Fatalf("content after failed rename = %q, want committed content", data)
-	}
-	matches, err := filepath.Glob(filepath.Join(dir, ".config-*.tmp"))
-	if err != nil {
-		t.Fatalf("glob: %v", err)
-	}
-	if len(matches) != 0 {
-		t.Fatalf("temporary files leaked: %v", matches)
-	}
-}
 
 func TestStopWaitsForGracefulExit(t *testing.T) {
 	initProcessTestLogger(t)
@@ -95,15 +45,6 @@ func TestIntentionalStopDoesNotRecordExitError(t *testing.T) {
 	}
 	if result := p.GetResult(); result != "" {
 		t.Fatalf("GetResult after intentional stop = %q, want empty", result)
-	}
-}
-
-func TestStopWhenNotRunningReturnsErrXrayNotRunning(t *testing.T) {
-	initProcessTestLogger(t)
-
-	p := NewProcess(&Config{})
-	if err := p.Stop(); !errors.Is(err, ErrXrayNotRunning) {
-		t.Fatalf("Stop() on unstarted process err = %v, want ErrXrayNotRunning", err)
 	}
 }
 
@@ -215,49 +156,7 @@ func markProcessHelperReady(t *testing.T) {
 	if readyPath == "" {
 		t.Fatal("XRAY_PROCESS_READY is not set")
 	}
-	if err := os.WriteFile(readyPath, []byte("ready"), 0o644); err != nil {
+	if err := os.WriteFile(readyPath, []byte("ready"), 0644); err != nil {
 		t.Fatalf("write helper ready file: %v", err)
-	}
-}
-
-func TestManagedCoreLogsUnexpectedExitWithPIDAndStatus(t *testing.T) {
-	initProcessTestLogger(t)
-	for _, tc := range []struct {
-		name, command, field string
-		args                 []string
-		kill                 bool
-	}{
-		{name: "external signal", command: "sleep", args: []string{"60"}, kill: true, field: "signal=killed"},
-		{name: "clean child exit", command: "true", field: "exit_code=0"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			core := NewProcess(nil)
-			cmd := exec.Command(tc.command, tc.args...)
-			if err := core.startCommand(cmd); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = core.Stop() })
-			if tc.kill {
-				if err := cmd.Process.Kill(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := core.waitForExit(3 * time.Second); err != nil {
-				t.Fatal(err)
-			}
-			matches := 0
-			for _, line := range xuilogger.GetLogs(32, "WARNING") {
-				if strings.Contains(line, "xray_lifecycle event=unexpected_exit origin=child reason=process_exit") &&
-					strings.Contains(line, " old_pid="+strconv.Itoa(cmd.Process.Pid)+" new_pid=0 ") {
-					matches++
-					if !strings.Contains(line, tc.field) {
-						t.Errorf("unexpected exit lacked %q: %s", tc.field, line)
-					}
-				}
-			}
-			if matches != 1 {
-				t.Fatalf("unexpected exit entries for PID %d = %d, want 1", cmd.Process.Pid, matches)
-			}
-		})
 	}
 }

@@ -1,5 +1,4 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState, Compartment } from '@codemirror/state';
 import { json, jsonParseLinter } from '@codemirror/lang-json';
@@ -45,9 +44,8 @@ function buildDarkTheme({ bg, panelBg, activeBg, border, selection }: DarkPalett
       },
       '.cm-activeLine': { backgroundColor: activeBg },
       '.cm-activeLineGutter': { backgroundColor: activeBg, color: '#dcdcdc' },
-      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-        backgroundColor: selection,
-      },
+      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+        { backgroundColor: selection },
       '.cm-panels': { backgroundColor: panelBg, color: '#dcdcdc' },
       '.cm-panels.cm-panels-top': { borderBottom: `1px solid ${border}` },
       '.cm-panels.cm-panels-bottom': { borderTop: `1px solid ${border}` },
@@ -62,17 +60,17 @@ function buildDarkTheme({ bg, panelBg, activeBg, border, selection }: DarkPalett
 }
 
 const darkTheme = buildDarkTheme({
-  bg: '#120a0b',
-  panelBg: '#22131a',
-  activeBg: '#1a0d10',
-  border: '#3d1a20',
-  selection: '#3d1a20',
+  bg: '#1e1e1e',
+  panelBg: '#2d2d30',
+  activeBg: '#252526',
+  border: '#3a3a3c',
+  selection: '#3a3a3c',
 });
 
 const ultraDarkTheme = buildDarkTheme({
   bg: '#0a0a0a',
-  panelBg: '#0f0708',
-  activeBg: '#0f0708',
+  panelBg: '#141414',
+  activeBg: '#141414',
   border: '#1f1f1f',
   selection: '#2a2a2a',
 });
@@ -94,7 +92,6 @@ const JsonEditor = forwardRef<JsonEditorHandle, JsonEditorProps>(function JsonEd
   const onChangeRef = useRef(onChange);
   const valueRef = useRef(value);
   const { isDark, isUltra } = useTheme();
-  const { t } = useTranslation();
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -121,7 +118,6 @@ const JsonEditor = forwardRef<JsonEditorHandle, JsonEditorProps>(function JsonEd
         doc: value,
         extensions: [
           basicSetup,
-          EditorView.contentAttributes.of({ 'aria-label': t('jsonEditor') }),
           keymap.of([indentWithTab]),
           json(),
           linter(jsonParseLinter()),
@@ -157,18 +153,8 @@ const JsonEditor = forwardRef<JsonEditorHandle, JsonEditorProps>(function JsonEd
     if (!view) return;
     const current = view.state.doc.toString();
     if (value === current) return;
-    let from = 0;
-    while (from < current.length && from < value.length && current[from] === value[from]) {
-      from += 1;
-    }
-    let oldEnd = current.length;
-    let newEnd = value.length;
-    while (oldEnd > from && newEnd > from && current[oldEnd - 1] === value[newEnd - 1]) {
-      oldEnd -= 1;
-      newEnd -= 1;
-    }
     valueRef.current = value;
-    view.dispatch({ changes: { from, to: oldEnd, insert: value.slice(from, newEnd) } });
+    view.dispatch({ changes: { from: 0, to: current.length, insert: value } });
   }, [value]);
 
   useEffect(() => {
@@ -187,7 +173,7 @@ const JsonEditor = forwardRef<JsonEditorHandle, JsonEditorProps>(function JsonEd
     });
   }, [readOnly]);
 
-  return <div ref={hostRef} className="json-editor-host" aria-label={t('jsonEditor')} />;
+  return <div ref={hostRef} className="json-editor-host" />;
 });
 
 export default JsonEditor;

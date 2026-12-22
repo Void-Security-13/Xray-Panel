@@ -1,60 +1,60 @@
-import { lazy } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, useEffect, useMemo, useState } from 'react';
 
-import { keys } from '@/api/queryKeys';
-import { GroupSummaryListSchema } from '@/schemas/client';
 import { HttpUtil } from '@/utils';
-import { parseMsg } from '@/utils/zodValidate';
+import { coerceInboundJsonField, type DBInbound } from '@/models/dbinbound';
 
 const BulkAddToGroupModal = lazy(() => import('@/pages/clients/BulkAddToGroupModal'));
 
 interface AddClientsToGroupModalProps {
   open: boolean;
-  inboundId: number;
-  count: number;
+  source: DBInbound | null;
   onClose: () => void;
   onAdded?: () => void;
 }
 
+function readClientEmails(settings: unknown): string[] {
+  const parsed = coerceInboundJsonField(settings) as { clients?: Array<{ email?: string }> };
+  const clients = Array.isArray(parsed?.clients) ? parsed.clients : [];
+  return clients.map((c) => (c?.email || '').trim()).filter(Boolean);
+}
+
 export default function AddClientsToGroupModal({
   open,
-  inboundId,
-  count,
+  source,
   onClose,
   onAdded,
 }: AddClientsToGroupModalProps) {
-  const queryClient = useQueryClient();
-  const groups = useQuery({
-    queryKey: keys.clients.groups(),
-    enabled: open,
-    queryFn: async ({ signal }) => {
-      const response = await HttpUtil.get('/panel/api/clients/groups', undefined, {
-        signal,
-        silent: true,
-      });
-      const result = parseMsg(response, GroupSummaryListSchema, 'clients/groups');
-      if (!result.success) throw new Error(result.msg);
-      return result.obj ?? [];
-    },
-  });
+  const [groups, setGroups] = useState<string[]>([]);
+
+  const emails = useMemo(() => (source ? readClientEmails(source.settings) : []), [source]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      const msg = await HttpUtil.get('/panel/api/clients/groups', undefined, { silent: true });
+      if (cancelled) return;
+      const list = Array.isArray(msg?.obj) ? (msg.obj as Array<{ name?: string }>) : [];
+      setGroups(list.map((g) => g?.name || '').filter(Boolean));
+    })();
+    return () => { cancelled = true; };
+  }, [open]);
+
   return (
     <BulkAddToGroupModal
       open={open}
-      count={count}
-      groups={groups.data?.map((group) => group.name) ?? []}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
+      count={emails.length}
+      groups={groups}
+      onOpenChange={(o) => { if (!o) onClose(); }}
       onSubmit={async (group) => {
-        const response = await HttpUtil.post<{ affected?: number }>(
+        const msg = await HttpUtil.post(
           '/panel/api/clients/groups/bulkAdd',
-          { inboundId, group },
+          { emails, group },
           { headers: { 'Content-Type': 'application/json' } },
         );
-        if (!response?.success) return null;
-        void queryClient.invalidateQueries({ queryKey: keys.clients.root() });
+        if (!msg?.success) return null;
         onAdded?.();
-        return response.obj ?? { affected: 0 };
+        return (msg.obj as { affected?: number } | undefined) ?? { affected: 0 };
       }}
     />
   );

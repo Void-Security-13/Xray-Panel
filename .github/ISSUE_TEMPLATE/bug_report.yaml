@@ -1,7 +1,7 @@
 name: Bug report
 description: Report something that is broken or behaving unexpectedly
 title: "[Bug]: "
-labels: ["bug"]
+labels: ["bug", "needs triage"]
 
 body:
   - type: markdown
@@ -64,10 +64,7 @@ body:
     id: screenshots
     attributes:
       label: Screenshots
-      description: |
-        Drag images directly into this field. Redact any sensitive data.
-        Images cannot be searched or machine-read — always paste the exact
-        error text or log lines as text in the fields above as well.
+      description: Drag images directly into this field. Redact any sensitive data.
     validations:
       required: false
 

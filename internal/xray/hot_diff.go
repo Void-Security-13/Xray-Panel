@@ -3,8 +3,6 @@ package xray
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
-	"strings"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
@@ -15,117 +13,17 @@ import (
 // process. It only covers the sections Xray can reload at runtime: inbounds,
 // outbounds and routing rules/balancers.
 type HotDiff struct {
-	TuicRelayChanges   []InboundReplacement
-	RemovedInboundTags []string
-	AddedInbounds      [][]byte
-	RemovedUsers       []UserOp
-	AddedUsers         []UserOp
-	// DroppedClients are emails an inbound that survives the change stopped
-	// serving, including the protocols diffInboundUsers will not diff.
-	DroppedClients      []UserOp
+	RemovedInboundTags  []string
+	AddedInbounds       [][]byte
 	RemovedOutboundTags []string
 	AddedOutbounds      [][]byte
 	RoutingConfig       []byte // full new routing section; nil when unchanged
 }
 
-// InboundReplacement is verified independently of ordinary hot changes.
-type InboundReplacement struct {
-	Previous *InboundConfig
-	Next     *InboundConfig
-}
-
-// UserOp is a per-user AlterInbound operation; User is nil for removals, except a
-// WireGuard peer's, which is removed by its public key.
-type UserOp struct {
-	Tag      string
-	Protocol string
-	Email    string
-	User     map[string]any
-}
-
-// DropsUsers reports users removed without being re-added under the same tag:
-// a disable or a delete, where an edit re-adds the email with new values.
-func (d *HotDiff) DropsUsers() bool {
-	if len(d.DroppedClients) > 0 {
-		return true
-	}
-	if len(d.RemovedUsers) == 0 {
-		return false
-	}
-	readded := make(map[string]struct{}, len(d.AddedUsers))
-	for _, u := range d.AddedUsers {
-		readded[u.Tag+"\x00"+u.Email] = struct{}{}
-	}
-	for _, u := range d.RemovedUsers {
-		// A WireGuard session ends with its peer; nothing is left running to drop.
-		if u.Protocol == "wireguard" {
-			continue
-		}
-		if _, ok := readded[u.Tag+"\x00"+u.Email]; !ok {
-			return true
-		}
-	}
-	return false
-}
-
-// DropsServedClients reports whether newCfg stops authorizing a client oldCfg
-// served, even when the rest of the change has no hot-apply path.
-func DropsServedClients(oldCfg, newCfg *Config) bool {
-	if oldCfg == nil || newCfg == nil {
-		return false
-	}
-	if newByTag, tagged := inboundsByTag(newCfg.InboundConfigs); tagged {
-		for i := range oldCfg.InboundConfigs {
-			oldIb := &oldCfg.InboundConfigs[i]
-			if oldIb.TuicRelay {
-				continue
-			}
-			newIb, exists := newByTag[oldIb.Tag]
-			if !exists {
-				// A removed handler ends its clients' sessions even when another
-				// handler still serves the email; an equivalent handler is a rename.
-				if len(InboundClientEmails(oldIb)) > 0 && !hasEquivalentHandler(oldIb, newCfg.InboundConfigs) {
-					return true
-				}
-				continue
-			}
-			if inboundEqualNormalized(oldIb, newIb) {
-				continue
-			}
-			if len(droppedClients(oldIb, newIb)) > 0 {
-				return true
-			}
-		}
-	}
-	newEmails := ClientEmails(newCfg)
-	for email := range ClientEmails(oldCfg) {
-		if _, served := newEmails[email]; !served {
-			return true
-		}
-	}
-	return false
-}
-
-// hasEquivalentHandler recognizes a renamed inbound: same listener and clients under another tag.
-func hasEquivalentHandler(old *InboundConfig, inbounds []InboundConfig) bool {
-	candidate := *old
-	candidate.Tag = ""
-	for i := range inbounds {
-		other := inbounds[i]
-		other.Tag = ""
-		if inboundEqualNormalized(&candidate, &other) {
-			return true
-		}
-	}
-	return false
-}
-
 // Empty reports whether the diff contains no operations.
 func (d *HotDiff) Empty() bool {
-	return len(d.TuicRelayChanges) == 0 && len(d.RemovedInboundTags) == 0 &&
+	return len(d.RemovedInboundTags) == 0 &&
 		len(d.AddedInbounds) == 0 &&
-		len(d.RemovedUsers) == 0 &&
-		len(d.AddedUsers) == 0 &&
 		len(d.RemovedOutboundTags) == 0 &&
 		len(d.AddedOutbounds) == 0 &&
 		d.RoutingConfig == nil
@@ -160,7 +58,6 @@ func ComputeHotDiff(oldCfg, newCfg *Config) (*HotDiff, bool) {
 		{"burstObservatory", oldCfg.BurstObservatory, newCfg.BurstObservatory},
 		{"metrics", oldCfg.Metrics, newCfg.Metrics},
 		{"geodata", oldCfg.Geodata, newCfg.Geodata},
-		{"env", oldCfg.Env, newCfg.Env},
 	}
 	for _, section := range static {
 		if !rawEqualNormalized(section.old, section.new) {
@@ -211,32 +108,6 @@ func diffInbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 		if oldIb.Tag == apiTag || oldIb.Tag == "api" {
 			return false
 		}
-		if oldIb.TuicRelay && (!exists || newIb.TuicRelay) {
-			diff.TuicRelayChanges = append(diff.TuicRelayChanges, InboundReplacement{Previous: oldIb, Next: newIb})
-			continue
-		}
-		if exists && (inboundHasReverseClient(oldIb) || inboundHasReverseClient(newIb)) {
-			logger.Debug("hot diff: inbound [", oldIb.Tag, "] carries a reverse-tagged client, forcing a full restart instead of a hot swap")
-			return false
-		}
-		if exists && !oldIb.TuicRelay {
-			diff.DroppedClients = append(diff.DroppedClients, droppedClients(oldIb, newIb)...)
-		}
-		if exists && diffInboundUsers(oldIb, newIb, diff) {
-			continue
-		}
-		if exists && (inboundUsesReality(oldIb) || inboundUsesReality(newIb)) {
-			logger.Debug("hot diff: inbound [", oldIb.Tag, "] REALITY configuration changed; a gRPC remove+add does not reliably rebuild the REALITY authenticator, forcing a full restart")
-			return false
-		}
-		if exists && (InboundUsesTproxy(oldIb) || InboundUsesTproxy(newIb)) {
-			logger.Debug("hot diff: inbound [", oldIb.Tag, "] is a TPROXY target; a gRPC add reports success but does not reliably bind a working listener, forcing a full restart instead of a hot swap")
-			return false
-		}
-		if exists && (inboundUsesSocksAccounts(oldIb) || inboundUsesSocksAccounts(newIb)) {
-			logger.Debug("hot diff: inbound [", oldIb.Tag, "] is a password-auth SOCKS5 inbound (e.g. TUIC or AmneziaWG relay); a gRPC remove+add reports success but was observed in production to silently drop an account, forcing a full restart instead of a hot swap")
-			return false
-		}
 		diff.RemovedInboundTags = append(diff.RemovedInboundTags, oldIb.Tag)
 		if exists {
 			raw, err := json.Marshal(newIb)
@@ -254,18 +125,6 @@ func diffInbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 		if newIb.Tag == apiTag || newIb.Tag == "api" {
 			return false
 		}
-		if newIb.TuicRelay {
-			diff.TuicRelayChanges = append(diff.TuicRelayChanges, InboundReplacement{Next: newIb})
-			continue
-		}
-		if InboundUsesTproxy(newIb) {
-			logger.Debug("hot diff: new inbound [", newIb.Tag, "] is a TPROXY target (e.g. internal/amneziawg's Xray egress bridge); a gRPC add reports success but does not reliably bind a working listener, forcing a full restart instead of a hot add")
-			return false
-		}
-		if inboundUsesSocksAccounts(newIb) {
-			logger.Debug("hot diff: new inbound [", newIb.Tag, "] is a password-auth SOCKS5 inbound (e.g. TUIC or AmneziaWG relay); forcing a full restart instead of a hot add, same reasoning as the existing-inbound case above")
-			return false
-		}
 		raw, err := json.Marshal(newIb)
 		if err != nil {
 			return false
@@ -273,325 +132,6 @@ func diffInbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 		diff.AddedInbounds = append(diff.AddedInbounds, raw)
 	}
 	return true
-}
-
-// ClientEmails returns every configured client email across cfg's inbounds.
-func ClientEmails(cfg *Config) map[string]struct{} {
-	emails := make(map[string]struct{})
-	if cfg == nil {
-		return emails
-	}
-	for i := range cfg.InboundConfigs {
-		addInboundClientEmails(emails, &cfg.InboundConfigs[i])
-	}
-	return emails
-}
-
-// InboundClientEmails returns every configured client email in one inbound.
-func InboundClientEmails(inbound *InboundConfig) map[string]struct{} {
-	emails := make(map[string]struct{})
-	addInboundClientEmails(emails, inbound)
-	return emails
-}
-
-func addInboundClientEmails(dst map[string]struct{}, inbound *InboundConfig) {
-	if inbound == nil {
-		return
-	}
-	var settings struct {
-		Clients []struct {
-			Email string
-		}
-	}
-	if err := json.Unmarshal(inbound.Settings, &settings); err != nil {
-		return
-	}
-	for _, client := range settings.Clients {
-		if client.Email != "" {
-			dst[BaseEmail(client.Email)] = struct{}{}
-		}
-	}
-}
-
-// droppedClients lists the emails an inbound present in both configs stopped
-// serving, whatever its protocol: settings.clients is the shape they all share.
-func droppedClients(oldIb, newIb *InboundConfig) []UserOp {
-	oldClients, _, ok := splitSettingsClients(oldIb.Settings)
-	if !ok {
-		return nil
-	}
-	newClients, _, ok := splitSettingsClients(newIb.Settings)
-	if !ok {
-		return nil
-	}
-	var dropped []UserOp
-	for email := range oldClients {
-		if _, still := newClients[email]; !still {
-			dropped = append(dropped, UserOp{Tag: newIb.Tag, Protocol: newIb.Protocol, Email: email})
-		}
-	}
-	return dropped
-}
-
-// InboundUserOps returns the per-user ops that bring a running inbound from oldIb
-// to newIb; ok is false when only rebuilding its handler can apply the change.
-func InboundUserOps(oldIb, newIb *InboundConfig) (*HotDiff, bool) {
-	diff := &HotDiff{}
-	if inboundEqualNormalized(oldIb, newIb) {
-		return diff, true
-	}
-	if !diffInboundUsers(oldIb, newIb, diff) {
-		return nil, false
-	}
-	return diff, true
-}
-
-var userDiffableProtocols = map[string]struct{}{"vless": {}, "vmess": {}, "trojan": {}, "hysteria": {}, "masque": {}, "shadowsocks": {}}
-
-// diffInboundUsers emits AlterInbound ops for changes to users or WireGuard peers
-// while keeping the existing handler and listener.
-func diffInboundUsers(oldIb, newIb *InboundConfig, diff *HotDiff) bool {
-	if oldIb.Port != newIb.Port || oldIb.Protocol != newIb.Protocol || oldIb.Tag != newIb.Tag {
-		return false
-	}
-	if !rawEqualNormalized(oldIb.Listen, newIb.Listen) ||
-		!rawEqualNormalized(oldIb.StreamSettings, newIb.StreamSettings) ||
-		!rawEqualNormalized(oldIb.Sniffing, newIb.Sniffing) {
-		return false
-	}
-	if oldIb.Protocol == "wireguard" {
-		return diffWireguardPeers(oldIb, newIb, diff)
-	}
-	if _, ok := userDiffableProtocols[oldIb.Protocol]; !ok {
-		return false
-	}
-	oldClients, oldRest, ok := splitSettingsClients(oldIb.Settings)
-	if !ok {
-		return false
-	}
-	newClients, newRest, ok := splitSettingsClients(newIb.Settings)
-	if !ok {
-		return false
-	}
-	if !bytes.Equal(oldRest, newRest) {
-		return false
-	}
-	cipher := ""
-	if newIb.Protocol == "shadowsocks" {
-		cipher = shadowsocksSettingsMethod(newRest)
-	}
-	var vlessTestseed []uint32
-	if newIb.Protocol == "vless" {
-		vlessTestseed = vlessSettingsTestseed(newRest)
-	}
-	for email, oldC := range oldClients {
-		newC, exists := newClients[email]
-		if exists && bytes.Equal(oldC.norm, newC.norm) {
-			continue
-		}
-		diff.RemovedUsers = append(diff.RemovedUsers, UserOp{Tag: oldIb.Tag, Protocol: oldIb.Protocol, Email: email})
-		if exists {
-			diff.AddedUsers = append(diff.AddedUsers, UserOp{Tag: oldIb.Tag, Protocol: oldIb.Protocol, Email: email, User: userWithInboundDefaults(newC.user, cipher, vlessTestseed)})
-		}
-	}
-	for email, newC := range newClients {
-		if _, exists := oldClients[email]; !exists {
-			diff.AddedUsers = append(diff.AddedUsers, UserOp{Tag: oldIb.Tag, Protocol: oldIb.Protocol, Email: email, User: userWithInboundDefaults(newC.user, cipher, vlessTestseed)})
-		}
-	}
-	return true
-}
-
-// shadowsocksSettingsMethod reads the inbound-level method: 2022 clients carry
-// none, and AddUser needs it to pick the account type the running inbound expects.
-func shadowsocksSettingsMethod(rest []byte) string {
-	var settings struct {
-		Method string `json:"method"`
-	}
-	if json.Unmarshal(rest, &settings) != nil {
-		return ""
-	}
-	return settings.Method
-}
-
-// vlessSettingsTestseed reads the inbound-level testseed that Xray-core's config
-// loader applies to clients whose own testseed has fewer than four values.
-func vlessSettingsTestseed(rest []byte) []uint32 {
-	members, ok := decodeJSONObject(rest)
-	if !ok {
-		return nil
-	}
-	lastIdx := -1
-	for i, m := range members {
-		if strings.EqualFold(m.key, "testseed") {
-			lastIdx = i
-		}
-	}
-	if lastIdx < 0 {
-		return nil
-	}
-	seed, err := parseVLESSTestseedJSON(members[lastIdx].val)
-	if err != nil {
-		return nil
-	}
-	return seed
-}
-
-func userWithInboundDefaults(user map[string]any, cipher string, vlessTestseed []uint32) map[string]any {
-	needsCipher := cipher != ""
-	needsTestseed := len(vlessTestseed) >= 4 && len(parseVLESSTestseed(lookupVLESSTestseedValue(user))) < 4
-	if !needsCipher && !needsTestseed {
-		return user
-	}
-	cloned := maps.Clone(user)
-	if needsCipher {
-		cloned["cipher"] = cipher
-	}
-	if needsTestseed {
-		for k := range cloned {
-			if strings.EqualFold(k, "testseed") {
-				delete(cloned, k)
-			}
-		}
-		cloned["testseed"] = vlessTestseed
-	}
-	return cloned
-}
-
-type clientEntry struct {
-	user map[string]any
-	norm []byte
-}
-
-// splitSettingsClients indexes settings.clients by email and returns the rest of
-// the settings in canonical form; ok is false when a client has no unique email.
-func splitSettingsClients(raw json_util.RawMessage) (map[string]clientEntry, []byte, bool) {
-	if len(raw) == 0 {
-		return nil, nil, false
-	}
-	settings := map[string]any{}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&settings); err != nil {
-		return nil, nil, false
-	}
-	clientsRaw, hasClients := settings["clients"].([]any)
-	if !hasClients {
-		return nil, nil, false
-	}
-	clients := make(map[string]clientEntry, len(clientsRaw))
-	for _, c := range clientsRaw {
-		obj, ok := c.(map[string]any)
-		if !ok {
-			return nil, nil, false
-		}
-		email, _ := obj["email"].(string)
-		if email == "" {
-			return nil, nil, false
-		}
-		if _, dup := clients[email]; dup {
-			return nil, nil, false
-		}
-		norm, err := json.Marshal(obj)
-		if err != nil {
-			return nil, nil, false
-		}
-		clients[email] = clientEntry{user: obj, norm: norm}
-	}
-	delete(settings, "clients")
-	rest, err := json.Marshal(settings)
-	if err != nil {
-		return nil, nil, false
-	}
-	return clients, rest, true
-}
-
-func inboundUsesReality(ib *InboundConfig) bool {
-	if ib == nil || len(ib.StreamSettings) == 0 {
-		return false
-	}
-	var stream struct {
-		Security string `json:"security"`
-	}
-	if err := json.Unmarshal(ib.StreamSettings, &stream); err != nil {
-		return false
-	}
-	return stream.Security == "reality"
-}
-
-// InboundUsesTproxy: a sockopt.tproxy inbound (the tunnel protocol's TProxy
-// mode) hot-adds over gRPC "successfully" but binds no listener — restart.
-func InboundUsesTproxy(ib *InboundConfig) bool {
-	if ib == nil || len(ib.StreamSettings) == 0 {
-		return false
-	}
-	var stream struct {
-		Sockopt struct {
-			Tproxy string `json:"tproxy"`
-		} `json:"sockopt"`
-	}
-	if err := json.Unmarshal(ib.StreamSettings, &stream); err != nil {
-		return false
-	}
-	return stream.Sockopt.Tproxy != "" && stream.Sockopt.Tproxy != "off"
-}
-
-// inboundUsesSocksAccounts reports whether an inbound is a password-auth
-// SOCKS5 inbound. TUIC and AmneziaWG generate this shape through
-// injectTuicRelay and injectAmneziawgnetSocks in internal/web/service/xray.go.
-// The panel, per-node and MTProto egress bridges use "noauth" without
-// per-account identity, so this check does not affect those bridges.
-//
-// Real production incident, not a theoretical concern: a single client
-// edit under an AmneziaWG inbound left this inbound's settings unchanged in
-// every way relevant to accounts.user was already correct in the freshly
-// regenerated config, yet the account for a peer whose email contained
-// non-ASCII characters silently vanished from the running Xray process
-// after a gRPC remove+add hot swap -- while a full process restart (reading
-// the same JSON straight from disk) always produced the correct account
-// list. socks isn't in userDiffableProtocols (that only covers vless/vmess/
-// trojan, which use a wholly different clients+email shape, not
-// accounts+user), so without this check any settings drift on this inbound
-// -- even one unrelated to the account list itself -- falls through to the
-// generic remove+add path and can reproduce the same silent drop. Forcing a
-// full restart here is the same defensive choice already made above for
-// REALITY and TPROXY.
-func inboundUsesSocksAccounts(ib *InboundConfig) bool {
-	if ib == nil || ib.Protocol != "socks" || len(ib.Settings) == 0 {
-		return false
-	}
-	var settings struct {
-		Auth string `json:"auth"`
-	}
-	if err := json.Unmarshal(ib.Settings, &settings); err != nil {
-		return false
-	}
-	return settings.Auth == "password"
-}
-
-func inboundHasReverseClient(ib *InboundConfig) bool {
-	if ib == nil {
-		return false
-	}
-	var settings struct {
-		Clients []struct {
-			Reverse json.RawMessage `json:"reverse"`
-		} `json:"clients"`
-	}
-	if err := json.Unmarshal(ib.Settings, &settings); err != nil {
-		return false
-	}
-	for _, c := range settings.Clients {
-		if len(c.Reverse) == 0 {
-			continue
-		}
-		var tag any
-		if err := json.Unmarshal(c.Reverse, &tag); err != nil || tag == nil {
-			continue
-		}
-		return true
-	}
-	return false
 }
 
 // diffOutbounds fills diff with outbound removals/additions keyed by tag.
@@ -612,7 +152,7 @@ func diffOutbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 		return false
 	}
 	if len(oldOut) > 0 {
-		if oldOut[0].tag != newOut[0].tag || !oldOut[0].equal(newOut[0]) {
+		if oldOut[0].tag != newOut[0].tag || !bytes.Equal(oldOut[0].norm, newOut[0].norm) {
 			return false
 		}
 	}
@@ -628,14 +168,8 @@ func diffOutbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 
 	for _, oldE := range oldOut {
 		newE, exists := newByTag[oldE.tag]
-		if exists && oldE.equal(newE) {
+		if exists && bytes.Equal(oldE.norm, newE.norm) {
 			continue
-		}
-		// A kernel WireGuard handler must not be replaced or removed through the
-		// API: the core can allocate a device before registering it, or leak it.
-		if oldE.wireGuardMode.requiresCold() || (exists && newE.wireGuardMode.requiresCold()) {
-			logger.Debug("hot diff: kernel WireGuard outbound [", oldE.tag, "] forces a restart")
-			return false
 		}
 		diff.RemovedOutboundTags = append(diff.RemovedOutboundTags, oldE.tag)
 		if exists {
@@ -644,10 +178,6 @@ func diffOutbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 	}
 	for _, newE := range newOut {
 		if _, exists := oldByTag[newE.tag]; !exists {
-			if newE.wireGuardMode.requiresCold() {
-				logger.Debug("hot diff: kernel WireGuard outbound [", newE.tag, "] forces a restart")
-				return false
-			}
 			diff.AddedOutbounds = append(diff.AddedOutbounds, newE.raw)
 		}
 	}
@@ -778,15 +308,9 @@ func inboundsByTag(inbounds []InboundConfig) (map[string]*InboundConfig, bool) {
 }
 
 type outboundEntry struct {
-	tag           string
-	raw           []byte // original JSON, used for AddOutbound
-	norm          []byte // canonical JSON, used for change detection
-	wireGuardMode wireGuardTunMode
-}
-
-func (e outboundEntry) equal(other outboundEntry) bool {
-	// Canonical JSON loses the order of case aliases that can change the decoded mode.
-	return e.wireGuardMode == other.wireGuardMode && bytes.Equal(e.norm, other.norm)
+	tag  string
+	raw  []byte // original JSON, used for AddOutbound
+	norm []byte // canonical JSON, used for change detection
 }
 
 // parseOutbounds splits the outbounds array into per-entry raw/normalized
@@ -803,7 +327,9 @@ func parseOutbounds(raw json_util.RawMessage) ([]outboundEntry, bool) {
 	entries := make([]outboundEntry, 0, len(elems))
 	seen := make(map[string]struct{}, len(elems))
 	for _, elem := range elems {
-		var meta outboundJSON
+		var meta struct {
+			Tag string `json:"tag"`
+		}
 		if err := json.Unmarshal(elem, &meta); err != nil {
 			return nil, false
 		}
@@ -818,7 +344,7 @@ func parseOutbounds(raw json_util.RawMessage) ([]outboundEntry, bool) {
 		if !ok {
 			return nil, false
 		}
-		entries = append(entries, outboundEntry{tag: meta.Tag, raw: elem, norm: norm, wireGuardMode: meta.wireGuardMode()})
+		entries = append(entries, outboundEntry{tag: meta.Tag, raw: elem, norm: norm})
 	}
 	return entries, true
 }
@@ -832,31 +358,4 @@ func apiTagFromConfig(api json_util.RawMessage) string {
 		return parsed.Tag
 	}
 	return "api"
-}
-
-// InboundTestseed returns the settings.testseed of a VLESS inbound, or nil when
-// the inbound is not VLESS or has no valid testseed.
-func InboundTestseed(protocol, settings string) []uint32 {
-	if !strings.EqualFold(protocol, "vless") || !mayContainTestseedKey([]byte(settings)) {
-		return nil
-	}
-	return vlessSettingsTestseed([]byte(settings))
-}
-
-// WithTestseed gives a VLESS user without its own testseed the inbound one, as
-// Xray-core's config loader does on a restart. The input map is not changed.
-func WithTestseed(user map[string]any, testseed []uint32) map[string]any {
-	return userWithInboundDefaults(user, "", testseed)
-}
-
-// WithInboundTestseed is WithTestseed for callers that hold only the settings;
-// the settings are not read when the user has an unambiguous valid testseed.
-func WithInboundTestseed(protocol, settings string, user map[string]any) map[string]any {
-	if !strings.EqualFold(protocol, "vless") {
-		return user
-	}
-	if len(parseVLESSTestseed(lookupVLESSTestseedValue(user))) >= 4 {
-		return user
-	}
-	return WithTestseed(user, InboundTestseed(protocol, settings))
 }

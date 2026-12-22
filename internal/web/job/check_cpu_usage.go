@@ -1,47 +1,41 @@
 package job
 
 import (
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/sys"
+	"strconv"
+	"time"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service/tgbot"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 )
 
-// CheckCpuJob monitors CPU usage and publishes events when threshold is exceeded.
+// CheckCpuJob monitors CPU usage and sends Telegram notifications when usage exceeds the configured threshold.
 type CheckCpuJob struct {
-	readTimes func(percpu bool) ([]cpu.TimesStat, error)
-	last      cpu.TimesStat
-	hasLast   bool
+	tgbotService   tgbot.Tgbot
+	settingService service.SettingService
 }
 
 // NewCheckCpuJob creates a new CPU monitoring job instance.
 func NewCheckCpuJob() *CheckCpuJob {
-	return &CheckCpuJob{readTimes: cpu.Times}
+	return new(CheckCpuJob)
 }
 
-// Run publishes a cpu.high event with the CPU usage since the previous run. It
-// must not sample in place: cron.Stop, and so every panel restart, waits on it.
+// Run checks CPU usage over the last minute and sends a Telegram alert if it exceeds the threshold.
 func (j *CheckCpuJob) Run() {
-	times, err := j.readTimes(false)
-	if err != nil || len(times) == 0 {
-		return
-	}
-	prev, hadPrev := j.last, j.hasLast
-	j.last, j.hasLast = times[0], true
-	if !hadPrev {
-		return
-	}
-	percent, ok := sys.CPUWorkPercent(prev, times[0])
-	if !ok {
+	threshold, err := j.settingService.GetTgCpu()
+	if err != nil || threshold <= 0 {
+		// If threshold cannot be retrieved or is not set, skip sending notifications
 		return
 	}
 
-	if EventBus != nil {
-		EventBus.Publish(eventbus.Event{
-			Type: eventbus.EventCPUHigh,
-			Data: &eventbus.SystemMetricData{
-				Percent: percent,
-			},
-		})
+	// get latest status of server
+	percent, err := cpu.Percent(1*time.Minute, false)
+	if err == nil && percent[0] > float64(threshold) {
+		msg := j.tgbotService.I18nBot("tgbot.messages.cpuThreshold",
+			"Percent=="+strconv.FormatFloat(percent[0], 'f', 2, 64),
+			"Threshold=="+strconv.Itoa(threshold))
+
+		j.tgbotService.SendMsgToTgbotAdmins(msg)
 	}
 }

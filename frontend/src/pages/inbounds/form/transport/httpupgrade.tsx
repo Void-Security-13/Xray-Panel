@@ -1,36 +1,37 @@
 import { useTranslation } from 'react-i18next';
-import { Input, Switch } from 'antd';
+import { Form, Input, Switch } from 'antd';
 
 import { HeaderMapEditor } from '@/components/form';
-import { FormField, RegeneratableInputField } from '@/components/form/rhf';
-import { RandomUtil } from '@/utils';
 
 export default function HttpUpgradeForm() {
   const { t } = useTranslation();
   return (
     <>
-      <FormField
+      <Form.Item
         name={['streamSettings', 'httpupgradeSettings', 'acceptProxyProtocol']}
         label={t('pages.inbounds.form.proxyProtocol')}
-        valueProp="checked"
+        valuePropName="checked"
       >
         <Switch />
-      </FormField>
-      <FormField name={['streamSettings', 'httpupgradeSettings', 'host']} label={t('host')}>
+      </Form.Item>
+      <Form.Item
+        name={['streamSettings', 'httpupgradeSettings', 'host']}
+        label={t('host')}
+      >
         <Input />
-      </FormField>
-      <RegeneratableInputField
+      </Form.Item>
+      <Form.Item
         name={['streamSettings', 'httpupgradeSettings', 'path']}
         label={t('path')}
-        regenerateTooltip={t('pages.inbounds.form.pathRegenerateHint')}
-        onGenerate={() => RandomUtil.randomURLPath()}
-      />
-      <FormField
+      >
+        <Input />
+      </Form.Item>
+      <Form.Item
         label={t('pages.inbounds.form.headers')}
         name={['streamSettings', 'httpupgradeSettings', 'headers']}
       >
         <HeaderMapEditor mode="v1" />
-      </FormField>
+      </Form.Item>
     </>
   );
 }

@@ -2,65 +2,25 @@ import { z } from 'zod';
 
 import { InboundPortSchema, SniffingSchema } from '@/schemas/primitives';
 import { InboundSettingsSchema } from '@/schemas/protocols/inbound';
-import {
-  TlsCertInlineSchema,
-  TlsStreamSettingsSchema,
-  securitySettingsSchemaFor,
-  tlsCertUsesFiles,
-} from '@/schemas/protocols/security';
+import { SecuritySettingsSchema } from '@/schemas/protocols/security';
 import { NetworkSettingsSchema, StreamExtrasSchema } from '@/schemas/protocols/stream';
 
-// Inbound certificates must follow the selected editor mode. The shared wire
-// union also serves outbound TLS, where a client certificate is optional.
-const InboundTlsCertFieldsSchema = TlsCertInlineSchema.extend({
-  useFile: z.boolean().optional(),
-  certificateFile: z.string().default(''),
-  keyFile: z.string().default(''),
-  certificate: z.array(z.string()).default([]),
-  key: z.array(z.string()).default([]),
-});
+// InboundFormValues = the values shape Form.useForm<T>() carries in
+// InboundFormModal. Mirrors the wire shape (so submission can hand
+// values straight to Schema.parse + POST) plus the DB-side fields that
+// the panel's /panel/api/inbounds/add endpoint expects alongside.
+//
+// Differences from schemas/api/inbound.ts InboundSchema:
+//   - settings/streamSettings/sniffing are nested OBJECTS here, not the
+//     JSON strings the endpoint accepts. The form holds typed data; the
+//     submit handler stringifies right before POSTing.
+//   - Adds DB fields not in InboundSchema: up, down, total, trafficReset,
+//     lastTrafficResetTime, nodeId. These flow through the DBInbound row,
+//     not the xray-config slice.
 
-const InboundTlsCertSchema = InboundTlsCertFieldsSchema.superRefine((cert, ctx) => {
-  const useFile = tlsCertUsesFiles(cert);
-  const hasCertificate = useFile
-    ? cert.certificateFile.trim() !== ''
-    : cert.certificate.some((line) => line.trim() !== '');
-  const hasKey = useFile ? cert.keyFile.trim() !== '' : cert.key.some((line) => line.trim() !== '');
-  if (!hasCertificate) {
-    ctx.addIssue({
-      code: 'custom',
-      path: [useFile ? 'certificateFile' : 'certificate'],
-      message: 'pages.inbounds.form.tlsCertificateRequired',
-    });
-  }
-  if (cert.usage !== 'verify' && !hasKey) {
-    ctx.addIssue({
-      code: 'custom',
-      path: [useFile ? 'keyFile' : 'key'],
-      message: 'pages.inbounds.form.tlsPrivateKeyRequired',
-    });
-  }
-}).transform((cert) => {
-  const { useFile: _useFile, certificateFile, keyFile, certificate, key, ...settings } = cert;
-  return tlsCertUsesFiles(cert)
-    ? { ...settings, certificateFile, keyFile }
-    : { ...settings, certificate, key };
-});
-
-const InboundTlsSettingsSchema = TlsStreamSettingsSchema.extend({
-  certificates: z
-    .array(InboundTlsCertSchema)
-    .default([])
-    .refine((certificates) => certificates.some((cert) => cert.usage !== 'verify'), {
-      error: 'pages.inbounds.form.tlsServerCertificateRequired',
-    }),
-});
-
-const InboundSecuritySettingsSchema = securitySettingsSchemaFor(InboundTlsSettingsSchema);
-
-export const InboundStreamFormSchema = NetworkSettingsSchema.and(InboundSecuritySettingsSchema).and(
-  StreamExtrasSchema,
-);
+export const InboundStreamFormSchema = NetworkSettingsSchema
+  .and(SecuritySettingsSchema)
+  .and(StreamExtrasSchema);
 export type InboundStreamFormValues = z.infer<typeof InboundStreamFormSchema>;
 
 export const TrafficResetSchema = z.enum(['never', 'hourly', 'daily', 'weekly', 'monthly']);
@@ -75,18 +35,17 @@ export const InboundDbFieldsSchema = z.object({
   down: z.number().int().min(0).default(0),
   total: z.number().int().min(0).default(0),
   trafficReset: TrafficResetSchema.default('never'),
-  trafficResetDay: z.number().int().min(1).max(31).default(1),
-  preserveClientTraffic: z.boolean().default(false),
   lastTrafficResetTime: z.number().int().default(0),
   nodeId: z.number().int().nullable().optional(),
   shareAddrStrategy: ShareAddrStrategySchema.default('node'),
   shareAddr: z.string().default(''),
-  subSortIndex: z.number().int().default(1),
-  excludeFromSub: z.boolean().default(false),
-  disableFlow: z.boolean().default(false),
+  subSortIndex: z.number().int().min(1).default(1),
 });
 export type InboundDbFields = z.infer<typeof InboundDbFieldsSchema>;
 
+// Base fields that apply to every inbound regardless of protocol or
+// transport. The protocol-specific `settings` and the transport-specific
+// `streamSettings` are layered on via intersection below.
 export const InboundFormBaseSchema = z.object({
   remark: z.string().default(''),
   enable: z.boolean().default(true),
@@ -109,53 +68,15 @@ export type InboundFormBase = z.infer<typeof InboundFormBaseSchema>;
 
 // Full form values = base + db fields + protocol-discriminated settings.
 // Consumers narrow on `.protocol` to access the matching settings branch.
-export const InboundFormSchema = InboundFormBaseSchema.and(InboundDbFieldsSchema)
-  .and(InboundSettingsSchema)
-  .superRefine((form, ctx) => {
-    const stream = form.streamSettings;
-    if (stream?.network !== 'xhttp') return;
-    const xhttp = stream.xhttpSettings;
-    const down = xhttp?.downloadSettings;
-    if (!down) return;
-    const issue = (field: string[], message: string) =>
-      ctx.addIssue({
-        code: 'custom',
-        path: ['streamSettings', 'xhttpSettings', 'downloadSettings', ...field],
-        message,
-      });
-    if (xhttp.mode === 'stream-one')
-      issue([], 'Separate download is incompatible with stream-one.');
-    if (!['xhttp', 'splithttp'].includes(String(down.method ?? down.network).toLowerCase()))
-      issue(['network'], 'Select XHTTP for the download transport.');
-    if (typeof down.address !== 'string' || !down.address.trim())
-      issue(['address'], 'Enter a download address.');
-    if (
-      typeof down.port !== 'number' ||
-      !Number.isInteger(down.port) ||
-      down.port < 1 ||
-      down.port > 65535
-    )
-      issue(['port'], 'Enter a port from 1 to 65535.');
-    const security = String(down.security ?? '').toLowerCase();
-    if (!['', 'none', 'tls', 'reality'].includes(security))
-      issue(['security'], 'Select none, TLS or REALITY.');
-    if (security === 'reality') {
-      const r = down.realitySettings as Record<string, unknown> | undefined;
-      const key = r?.password || r?.publicKey;
-      if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(key))
-        issue(
-          ['realitySettings', r?.password || !r?.publicKey ? 'password' : 'publicKey'],
-          'Enter a 32-byte unpadded base64url REALITY public key.',
-        );
-      if (
-        r?.shortId != null &&
-        (typeof r.shortId !== 'string' || !/^(?:[0-9a-fA-F]{2}){0,8}$/.test(r.shortId))
-      )
-        issue(['realitySettings', 'shortId'], 'Enter up to 8 hexadecimal bytes.');
-    }
-  });
+export const InboundFormSchema = InboundFormBaseSchema
+  .and(InboundDbFieldsSchema)
+  .and(InboundSettingsSchema);
 export type InboundFormValues = z.infer<typeof InboundFormSchema>;
 
+// Fallback rows ride alongside the inbound submission for VLESS/Trojan
+// hosts. They're saved via a separate endpoint after the main inbound
+// POST returns, so the schema lives here but is not part of the wire
+// inbound payload.
 export const FallbackRowSchema = z.object({
   rowKey: z.string(),
   childId: z.number().int().nullable(),

@@ -4,7 +4,6 @@ package sys
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,8 +14,6 @@ import (
 )
 
 var SIGUSR1 = syscall.SIGUSR1
-
-func platformCPUSpeedMHz() (float64, error) { return 0, nil }
 
 // countConnections returns the number of entries in a /proc/net/{tcp,udp}[6]
 // file. Returns 0 if the file is absent (e.g. /proc/net/tcp6 when IPv6 is
@@ -96,7 +93,7 @@ func CPUPercentRaw() (float64, error) {
 
 	rd := bufio.NewReader(f)
 	line, err := rd.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil && err != io.EOF {
 		return 0, err
 	}
 	// Expect: cpu  user nice system idle iowait irq softirq steal guest guest_nice

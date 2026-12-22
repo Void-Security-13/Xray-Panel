@@ -1,168 +1,109 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentType, CSSProperties } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ComponentType } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Drawer, Layout, Menu, Modal, Tooltip, Typography } from 'antd';
+import { Drawer, Layout, Menu } from 'antd';
 import type { MenuProps } from 'antd';
 import {
-  ApartmentOutlined,
+  ApiOutlined,
   CloseOutlined,
   CloudServerOutlined,
   ClusterOutlined,
   CodeOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
-  DesktopOutlined,
-  DiscordOutlined,
   GithubOutlined,
+  HeartOutlined,
+  ImportOutlined,
   LogoutOutlined,
-  MailOutlined,
   MenuOutlined,
+  MessageOutlined,
   MoonFilled,
   MoonOutlined,
-  PushpinFilled,
-  PushpinOutlined,
-  ReadOutlined,
   SafetyOutlined,
-  SearchOutlined,
   SettingOutlined,
   SunOutlined,
-  TelegramFilled,
-  WalletOutlined,
-  WechatOutlined,
+  SwapOutlined,
+  TagsOutlined,
+  TeamOutlined,
+  ToolOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 
-import { endPanelSession } from '@/api/inboundInvalidation';
 import { HttpUtil } from '@/utils';
-import { formatPanelVersion } from '@/lib/panel-version';
-import { pauseAnimationsUntilLeave, themeModeKey, useTheme } from '@/hooks/useTheme';
-import type { ThemeMode } from '@/hooks/useTheme';
+import { pauseAnimationsUntilLeave, useTheme } from '@/hooks/useTheme';
 import { useAllSettings } from '@/api/queries/useAllSettings';
-import { useCommandPalette } from '@/components/command-palette/useCommandPalette';
-import { PANEL_ROUTES } from '@/routes/panelRoutes';
 import './AppSidebar.css';
 
-const CHANNEL_URL = 'https://t.me/VoidSecurity13';
-// The palette listens for Ctrl as well as Cmd, so the chip must not show a
-// Mac glyph to the Linux and Windows operators who are most of this panel's.
-const SHORTCUT_MODIFIER = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
-const DOCS_URL = 'https://docs.sanaei.dev/';
+const SIDEBAR_COLLAPSED_KEY = 'isSidebarCollapsed';
+const DONATE_URL = 'https://donate.sanaei.dev/';
 const REPO_URL = 'https://github.com/MHSanaei/3x-ui';
 const LOGOUT_KEY = '__logout__';
-const RAIL_WIDTH = 72;
-const SIDER_WIDTH = 220;
-const SIDEBAR_PINNED_KEY = 'sidebar-pinned';
 
-let hoveredAcrossRemounts = false;
+type IconName = 'dashboard' | 'inbound' | 'team' | 'groups' | 'setting' | 'tool' | 'cluster' | 'logout' | 'apidocs' | 'outbound';
+
+const iconByName: Record<IconName, ComponentType> = {
+  dashboard: DashboardOutlined,
+  inbound: ImportOutlined,
+  team: TeamOutlined,
+  groups: TagsOutlined,
+  setting: SettingOutlined,
+  tool: ToolOutlined,
+  cluster: ClusterOutlined,
+  logout: LogoutOutlined,
+  apidocs: ApiOutlined,
+  outbound: UploadOutlined,
+};
+
+function readCollapsed(): boolean {
+  try {
+    return JSON.parse(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) || 'false');
+  } catch {
+    return false;
+  }
+}
 
 function DonateButton({ ariaLabel }: { ariaLabel: string }) {
   return (
     <a
-      href={CHANNEL_URL}
+      href={DONATE_URL}
       target="_blank"
       rel="noopener noreferrer"
       className="sidebar-donate"
       aria-label={ariaLabel}
       title={ariaLabel}
     >
-      <TelegramFilled aria-hidden />
-    </a>
-  );
-}
-
-const WALLET_ADDRESS = 'TD4APpTtda8uSoUEc6cHurnmoAZ6f1g29k';
-
-function WalletButton() {
-  const { t, i18n } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const fa = i18n.language === 'fa-IR';
-  const label = t('menu.donate');
-  return (
-    <>
-      <button
-        type="button"
-        className="sidebar-wallet"
-        aria-label={label}
-        title={label}
-        onClick={() => setOpen(true)}
-      >
-        <WalletOutlined aria-hidden />
-      </button>
-      {open && (
-        <Modal open={open} title={label} footer={null} onCancel={() => setOpen(false)}>
-          <p>{fa ? 'ارز: ترون (TRX)' : 'Coin: TRON (TRX)'}</p>
-          <p>{fa ? 'شبکه: TRC20 (ترون)' : 'Network: TRC20 (TRON)'}</p>
-          <Typography.Paragraph copyable code dir="ltr">
-            {WALLET_ADDRESS}
-          </Typography.Paragraph>
-          <Typography.Text type="danger">
-            {fa
-              ? 'فقط روی شبکه‌ی TRC20 واریز کنید. واریز روی شبکه‌ی دیگر ممکن است برگشت‌پذیر نباشد.'
-              : 'Send only on the TRC20 network. Funds sent on another network may be lost.'}
-          </Typography.Text>
-        </Modal>
-      )}
-    </>
-  );
-}
-
-function DocsButton({ ariaLabel }: { ariaLabel: string }) {
-  return (
-    <a
-      href={DOCS_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="sidebar-docs"
-      aria-label={ariaLabel}
-      title={ariaLabel}
-    >
-      <ReadOutlined aria-hidden />
+      <HeartOutlined />
     </a>
   );
 }
 
 function VersionBadge({ version, collapsed }: { version: string; collapsed?: boolean }) {
   if (!version) return null;
-  const label = formatPanelVersion(version);
+  const label = `v${version}`;
   return (
     <a
       href={REPO_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className="sider-version"
+      className={`sider-version${collapsed ? ' is-collapsed' : ''}`}
       aria-label={`GitHub ${label}`}
       title={label}
     >
-      <GithubOutlined aria-hidden />
+      <GithubOutlined />
       {!collapsed && <span className="sider-version-text">{label}</span>}
     </a>
   );
 }
 
-function ThemeCycleButton({
-  id,
-  mode,
-  isDark,
-  isUltra,
-  onCycle,
-  ariaLabel,
-}: {
+function ThemeCycleButton({ id, isDark, isUltra, onCycle, ariaLabel }: {
   id: string;
-  mode: ThemeMode;
   isDark: boolean;
   isUltra: boolean;
   onCycle: () => void;
   ariaLabel: string;
 }) {
-  const icon =
-    mode === 'system' ? (
-      <DesktopOutlined aria-hidden />
-    ) : !isDark ? (
-      <SunOutlined aria-hidden />
-    ) : !isUltra ? (
-      <MoonOutlined aria-hidden />
-    ) : (
-      <MoonFilled aria-hidden />
-    );
+  const icon = !isDark ? <SunOutlined /> : !isUltra ? <MoonOutlined /> : <MoonFilled />;
   return (
     <button
       id={id}
@@ -177,179 +118,56 @@ function ThemeCycleButton({
   );
 }
 
-function readSidebarPinned() {
-  try {
-    return localStorage.getItem(SIDEBAR_PINNED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function saveSidebarPinned(pinned: boolean) {
-  try {
-    localStorage.setItem(SIDEBAR_PINNED_KEY, String(pinned));
-  } catch {}
-}
-
-export interface AppSidebarProps {
-  confirmLeave?: (action: () => void | Promise<void>) => void;
-}
-
-export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
+export default function AppSidebar() {
   const { t } = useTranslation();
-  const { mode, isDark, isUltra, cycleTheme: advanceTheme } = useTheme();
-  const { open: openCommandPalette } = useCommandPalette();
+  const { isDark, isUltra, toggleTheme, toggleUltra } = useTheme();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
   const { allSetting } = useAllSettings();
   const showSubFormats = !!(allSetting.subJsonEnable || allSetting.subClashEnable);
-  const showSubBalancers = !!allSetting.subJsonEnable;
 
-  const [hovered, setHovered] = useState(() => hoveredAcrossRemounts);
-  const [pinned, setPinned] = useState(readSidebarPinned);
+  const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed());
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const drawerTriggerRef = useRef<HTMLButtonElement>(null);
-  const drawerCloseRef = useRef<HTMLButtonElement>(null);
-  const restoreDrawerFocus = useRef(false);
-
-  const dismissDrawer = () => {
-    restoreDrawerFocus.current = true;
-    setDrawerOpen(false);
-  };
-
-  const afterDrawerChange = (open: boolean) => {
-    if (open) {
-      // The drawer initially focuses its wrapper; do not steal focus if the
-      // user has already moved to another control during the animation.
-      if (document.activeElement?.contains(drawerCloseRef.current)) {
-        drawerCloseRef.current?.focus({ preventScroll: true });
-      }
-    } else if (restoreDrawerFocus.current) {
-      restoreDrawerFocus.current = false;
-      drawerTriggerRef.current?.focus({ preventScroll: true });
-    }
-  };
-
-  const railCollapsed = !hovered && !pinned;
-  const railStyle = useMemo(
-    () => ({ '--sider-rail': `${pinned ? SIDER_WIDTH : RAIL_WIDTH}px` }) as CSSProperties,
-    [pinned],
-  );
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  const updateHovered = useCallback((value: boolean) => {
-    hoveredAcrossRemounts = value;
-    setHovered(value);
-  }, []);
-
-  const togglePinned = useCallback(() => {
-    const next = !pinned;
-    saveSidebarPinned(next);
-    setPinned(next);
-  }, [pinned]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const el = rootRef.current;
-      if (el) updateHovered(el.matches(':hover'));
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [updateHovered]);
 
   const currentTheme: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const panelVersion = window.X_UI_CUR_VER || '';
 
-  const tabs = useMemo<{ key: string; icon: ComponentType; title: string }[]>(
-    () => [
-      ...PANEL_ROUTES.map((route) => ({
-        key: route.path,
-        icon: route.icon,
-        title: t(route.titleKey),
-      })),
-      { key: LOGOUT_KEY, icon: LogoutOutlined, title: t('logout') },
-    ],
-    [t],
-  );
+  const tabs = useMemo<{ key: string; icon: IconName; title: string }[]>(() => [
+    { key: '/', icon: 'dashboard', title: t('menu.dashboard') },
+    { key: '/inbounds', icon: 'inbound', title: t('menu.inbounds') },
+    { key: '/clients', icon: 'team', title: t('menu.clients') },
+    { key: '/groups', icon: 'groups', title: t('menu.groups') },
+    { key: '/nodes', icon: 'cluster', title: t('menu.nodes') },
+    { key: '/xray#outbound', icon: 'outbound', title: t('pages.xray.Outbounds') },
+    { key: '/settings', icon: 'setting', title: t('menu.settings') },
+    { key: '/xray', icon: 'tool', title: t('menu.xray') },
+    { key: '/api-docs', icon: 'apidocs', title: t('menu.apiDocs') },
+    { key: LOGOUT_KEY, icon: 'logout', title: t('logout') },
+  ], [t]);
 
-  const navItems = useMemo(() => tabs.filter((tab) => tab.key !== LOGOUT_KEY), [tabs]);
-  const utilItems = useMemo(() => tabs.filter((tab) => tab.key === LOGOUT_KEY), [tabs]);
+  const navItems = useMemo(() => tabs.filter((tab) => tab.icon !== 'logout'), [tabs]);
+  const utilItems = useMemo(() => tabs.filter((tab) => tab.icon === 'logout'), [tabs]);
 
   const settingsChildren = useMemo<NonNullable<MenuProps['items']>>(() => {
     const children: NonNullable<MenuProps['items']> = [
-      {
-        key: '/settings#general',
-        icon: <SettingOutlined aria-hidden />,
-        label: t('pages.settings.panelSettings'),
-      },
-      {
-        key: '/settings#security',
-        icon: <SafetyOutlined aria-hidden />,
-        label: t('pages.settings.securitySettings'),
-      },
-      {
-        key: '/settings#telegram',
-        icon: <TelegramFilled aria-hidden />,
-        label: t('pages.settings.TGBotSettings'),
-      },
-      {
-        key: '/settings#email',
-        icon: <MailOutlined aria-hidden />,
-        label: t('pages.settings.emailSettings'),
-      },
-      {
-        key: '/settings#discord',
-        icon: <DiscordOutlined aria-hidden />,
-        label: t('pages.settings.discordSettings'),
-      },
-      {
-        key: '/settings#wechat',
-        icon: <WechatOutlined aria-hidden />,
-        label: t('pages.settings.wechatSettings'),
-      },
-      {
-        key: '/settings#subscription',
-        icon: <CloudServerOutlined aria-hidden />,
-        label: t('pages.settings.subSettings'),
-      },
+      { key: '/settings#general', icon: <SettingOutlined />, label: t('pages.settings.panelSettings') },
+      { key: '/settings#security', icon: <SafetyOutlined />, label: t('pages.settings.securitySettings') },
+      { key: '/settings#telegram', icon: <MessageOutlined />, label: t('pages.settings.TGBotSettings') },
+      { key: '/settings#subscription', icon: <CloudServerOutlined />, label: t('pages.settings.subSettings') },
     ];
     if (showSubFormats) {
-      children.push({
-        key: '/settings#subscription-formats',
-        icon: <CodeOutlined aria-hidden />,
-        label: t('menu.subFormats'),
-      });
-    }
-    if (showSubBalancers) {
-      children.push({
-        key: '/settings#subscription-balancers',
-        icon: <ApartmentOutlined aria-hidden />,
-        label: t('pages.settings.subBalancers.menu'),
-      });
+      children.push({ key: '/settings#subscription-formats', icon: <CodeOutlined />, label: 'Sub Formats' });
     }
     return children;
-  }, [t, showSubFormats, showSubBalancers]);
+  }, [t, showSubFormats]);
 
-  const xrayChildren = useMemo<NonNullable<MenuProps['items']>>(
-    () => [
-      {
-        key: '/xray#basic',
-        icon: <SettingOutlined aria-hidden />,
-        label: t('pages.xray.basicTemplate'),
-      },
-      {
-        key: '/xray#balancer',
-        icon: <ClusterOutlined aria-hidden />,
-        label: t('pages.xray.Balancers'),
-      },
-      { key: '/xray#dns', icon: <DatabaseOutlined aria-hidden />, label: 'DNS' },
-      {
-        key: '/xray#advanced',
-        icon: <CodeOutlined aria-hidden />,
-        label: t('pages.xray.advancedTemplate'),
-      },
-    ],
-    [t],
-  );
+  const xrayChildren = useMemo<NonNullable<MenuProps['items']>>(() => [
+    { key: '/xray#basic', icon: <SettingOutlined />, label: t('pages.xray.basicTemplate') },
+    { key: '/xray#routing', icon: <SwapOutlined />, label: t('pages.xray.Routings') },
+    { key: '/xray#balancer', icon: <ClusterOutlined />, label: t('pages.xray.Balancers') },
+    { key: '/xray#dns', icon: <DatabaseOutlined />, label: 'DNS' },
+    { key: '/xray#advanced', icon: <CodeOutlined />, label: t('pages.xray.advancedTemplate') },
+  ], [t]);
 
   const settingsActive = pathname === '/settings';
   const xrayActive = pathname === '/xray';
@@ -357,157 +175,97 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
     ? `/settings${hash || '#general'}`
     : xrayActive
       ? `/xray${hash || '#basic'}`
-      : pathname === ''
-        ? '/'
-        : pathname;
+      : (pathname === '' ? '/' : pathname);
 
-  const openSubmenu = settingsActive ? '/settings' : xrayActive ? '/xray' : null;
+  // The Outbounds top-level item lives on /xray#outbound, so don't auto-open the
+  // Xray Configs submenu for it.
+  const openSubmenu = settingsActive ? '/settings' : xrayActive && hash !== '#outbound' ? '/xray' : null;
   const [openKeys, setOpenKeys] = useState<string[]>(() => (openSubmenu ? [openSubmenu] : []));
-  const [prevOpenSubmenu, setPrevOpenSubmenu] = useState(openSubmenu);
-  if (openSubmenu !== prevOpenSubmenu) {
-    setPrevOpenSubmenu(openSubmenu);
-    if (openSubmenu && !openKeys.includes(openSubmenu)) {
-      setOpenKeys([...openKeys, openSubmenu]);
+  useEffect(() => {
+    if (openSubmenu) {
+      setOpenKeys((keys) => (keys.includes(openSubmenu) ? keys : [...keys, openSubmenu]));
     }
-  }
+  }, [openSubmenu]);
 
-  const toMenuItems = useCallback(
-    (items: typeof tabs): MenuProps['items'] =>
-      items.map((tab) => {
-        const Icon = tab.icon;
-        if (tab.key === '/settings') {
-          return {
-            key: tab.key,
-            icon: <Icon aria-hidden />,
-            label: tab.title,
-            children: settingsChildren,
-          };
-        }
-        if (tab.key === '/xray') {
-          return {
-            key: tab.key,
-            icon: <Icon aria-hidden />,
-            label: tab.title,
-            children: xrayChildren,
-          };
-        }
-        return { key: tab.key, icon: <Icon aria-hidden />, label: tab.title, title: '' };
-      }),
-    [settingsChildren, xrayChildren],
-  );
-
-  const openLink = useCallback(
-    (key: string) => {
-      if (key === LOGOUT_KEY) {
-        const logout = async () => {
-          endPanelSession();
-          await HttpUtil.post('/logout');
-          window.location.href = window.X_UI_BASE_PATH || '/';
-        };
-        if (confirmLeave) {
-          confirmLeave(logout);
-        } else {
-          void logout();
-        }
-        return;
+  const toMenuItems = useCallback((items: typeof tabs): MenuProps['items'] =>
+    items.map((tab) => {
+      const Icon = iconByName[tab.icon];
+      if (tab.key === '/settings') {
+        return { key: tab.key, icon: <Icon />, label: tab.title, children: settingsChildren };
       }
-      navigate(key);
-    },
-    [confirmLeave, navigate],
-  );
+      if (tab.key === '/xray') {
+        return { key: tab.key, icon: <Icon />, label: tab.title, children: xrayChildren };
+      }
+      return { key: tab.key, icon: <Icon />, label: tab.title };
+    }),
+  [settingsChildren, xrayChildren]);
 
-  const onMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(
-    ({ key }) => {
-      openLink(String(key));
-    },
-    [openLink],
-  );
+  const openLink = useCallback(async (key: string) => {
+    if (key === LOGOUT_KEY) {
+      await HttpUtil.post('/logout');
+      window.location.href = window.X_UI_BASE_PATH || '/';
+      return;
+    }
+    navigate(key);
+  }, [navigate]);
 
-  const cycleTheme = useCallback(
-    (id: string) => {
-      pauseAnimationsUntilLeave(id);
-      advanceTheme();
-    },
-    [advanceTheme],
-  );
+  const onMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(({ key }) => {
+    openLink(String(key));
+  }, [openLink]);
 
-  const themeLabel = `${t('menu.theme')}: ${t(themeModeKey(mode, isUltra))}`;
+  const onSiderCollapse = useCallback((isCollapsed: boolean, type: 'clickTrigger' | 'responsive') => {
+    if (type === 'clickTrigger') {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed));
+      setCollapsed(isCollapsed);
+    }
+  }, []);
+
+  const cycleTheme = useCallback((id: string) => {
+    pauseAnimationsUntilLeave(id);
+    if (!isDark) {
+      toggleTheme();
+      if (isUltra) toggleUltra();
+    } else if (!isUltra) {
+      toggleUltra();
+    } else {
+      toggleUltra();
+      toggleTheme();
+    }
+  }, [isDark, isUltra, toggleTheme, toggleUltra]);
 
   return (
-    <div
-      ref={rootRef}
-      className={`ant-sidebar${pinned ? ' sidebar-pinned' : ''}`}
-      style={railStyle}
-      onMouseEnter={() => updateHovered(true)}
-      onMouseLeave={() => updateHovered(false)}
-    >
+    <div className="ant-sidebar">
       <Layout.Sider
         theme={currentTheme}
-        width={SIDER_WIDTH}
-        collapsedWidth={RAIL_WIDTH}
-        collapsed={railCollapsed}
+        width={220}
+        collapsible
+        collapsed={collapsed}
+        breakpoint="md"
+        onCollapse={onSiderCollapse}
       >
-        <div className="sider-brand">
+        <div className={`sider-brand${collapsed ? ' sider-brand-collapsed' : ''}`}>
           <div className="brand-block">
-            <span className="brand-text">{railCollapsed ? 'V13' : 'Void Security 13'}</span>
+            <span className="brand-text">{collapsed ? '3X' : '3X-UI'}</span>
           </div>
-          {!railCollapsed && (
+          {!collapsed && (
             <div className="brand-actions">
-              <button
-                type="button"
-                className="sidebar-pin"
-                aria-label={t('menu.pinSidebar')}
-                aria-pressed={pinned}
-                title={t(pinned ? 'menu.unpinSidebar' : 'menu.pinSidebar')}
-                onClick={togglePinned}
-              >
-                {pinned ? <PushpinFilled aria-hidden /> : <PushpinOutlined aria-hidden />}
-              </button>
-              <DocsButton ariaLabel={t('menu.docs') || 'Documentation'} />
-              <DonateButton ariaLabel="Telegram: VoidSecurity13" />
+              <DonateButton ariaLabel={t('menu.donate') || 'Donate'} />
               <ThemeCycleButton
                 id="theme-cycle"
-                mode={mode}
                 isDark={isDark}
                 isUltra={isUltra}
                 onCycle={() => cycleTheme('theme-cycle')}
-                ariaLabel={themeLabel}
+                ariaLabel={t('menu.theme')}
               />
             </div>
           )}
         </div>
-        <Tooltip
-          title={
-            railCollapsed ? t('commandPalette.title') || 'Command Palette (Ctrl + K)' : undefined
-          }
-          placement="right"
-        >
-          <button
-            type="button"
-            className={`sidebar-command-trigger${railCollapsed ? ' collapsed' : ''}`}
-            onClick={openCommandPalette}
-            aria-label={t('commandPalette.title') || 'Command Palette (Ctrl + K)'}
-          >
-            <span className="sidebar-command-left">
-              <SearchOutlined aria-hidden className="sidebar-command-icon" />
-              <span className="sidebar-command-text">
-                {t('commandPalette.search') || 'Search...'}
-              </span>
-            </span>
-            <span className="sidebar-command-kbd">
-              <span className="kbd-cmd">{SHORTCUT_MODIFIER}</span>
-              <span className="kbd-key">K</span>
-            </span>
-          </button>
-        </Tooltip>
         <Menu
           theme={currentTheme}
           mode="inline"
           selectedKeys={[selectedKey]}
-          openKeys={railCollapsed ? undefined : openKeys}
-          onOpenChange={(keys) => {
-            if (!railCollapsed) setOpenKeys(keys as string[]);
-          }}
+          openKeys={collapsed ? undefined : openKeys}
+          onOpenChange={(keys) => setOpenKeys(keys as string[])}
           className="sider-nav"
           items={toMenuItems(navItems)}
           onClick={onMenuClick}
@@ -521,8 +279,7 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
           onClick={onMenuClick}
         />
         <div className="sider-footer">
-          <VersionBadge version={panelVersion} collapsed={railCollapsed} />
-          <WalletButton />
+          <VersionBadge version={panelVersion} collapsed={collapsed} />
         </div>
       </Layout.Sider>
 
@@ -530,9 +287,6 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
         placement="left"
         closable={false}
         open={drawerOpen}
-        aria-label={t('commandPalette.navigation')}
-        focusable={{ focusTriggerAfterClose: false }}
-        afterOpenChange={afterDrawerChange}
         rootClassName={currentTheme}
         size="min(82vw, 320px)"
         styles={{
@@ -540,53 +294,31 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
           body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' },
           header: { display: 'none' },
         }}
-        onClose={dismissDrawer}
+        onClose={() => setDrawerOpen(false)}
       >
         <div className="drawer-header">
           <div className="brand-block">
-            <span className="drawer-brand">Void Security 13</span>
+            <span className="drawer-brand">3X-UI</span>
           </div>
           <div className="drawer-header-actions">
-            <DocsButton ariaLabel={t('menu.docs') || 'Documentation'} />
-            <DonateButton ariaLabel="Telegram: VoidSecurity13" />
+            <DonateButton ariaLabel={t('menu.donate') || 'Donate'} />
             <ThemeCycleButton
               id="theme-cycle-drawer"
-              mode={mode}
               isDark={isDark}
               isUltra={isUltra}
               onCycle={() => cycleTheme('theme-cycle-drawer')}
-              ariaLabel={themeLabel}
+              ariaLabel={t('menu.theme')}
             />
             <button
-              ref={drawerCloseRef}
               className="drawer-close"
               type="button"
               aria-label={t('close')}
-              onClick={dismissDrawer}
+              onClick={() => setDrawerOpen(false)}
             >
-              <CloseOutlined aria-hidden />
+              <CloseOutlined />
             </button>
           </div>
         </div>
-        <button
-          type="button"
-          className="sidebar-command-trigger"
-          onClick={() => {
-            setDrawerOpen(false);
-            openCommandPalette();
-          }}
-          aria-label={t('commandPalette.title') || 'Command Palette (Ctrl + K)'}
-          style={{ margin: '8px 12px 4px', width: 'calc(100% - 24px)' }}
-        >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <SearchOutlined aria-hidden className="sidebar-command-icon" />
-            <span>{t('commandPalette.search') || 'Search...'}</span>
-          </span>
-          <span className="sidebar-command-kbd">
-            <span className="kbd-cmd">{SHORTCUT_MODIFIER}</span>
-            <span className="kbd-key">K</span>
-          </span>
-        </button>
         <Menu
           theme={currentTheme}
           mode="inline"
@@ -595,10 +327,7 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
           onOpenChange={(keys) => setOpenKeys(keys as string[])}
           className="drawer-menu drawer-nav"
           items={toMenuItems(navItems)}
-          onClick={(info) => {
-            onMenuClick(info);
-            setDrawerOpen(false);
-          }}
+          onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <Menu
           theme={currentTheme}
@@ -606,30 +335,21 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
           selectedKeys={[selectedKey]}
           className="drawer-menu drawer-utility"
           items={toMenuItems(utilItems)}
-          onClick={(info) => {
-            onMenuClick(info);
-            setDrawerOpen(false);
-          }}
+          onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <div className="drawer-footer">
           <VersionBadge version={panelVersion} />
-          <WalletButton />
         </div>
       </Drawer>
 
       {!drawerOpen && (
         <button
-          ref={drawerTriggerRef}
           className="drawer-handle"
           type="button"
-          aria-label={t('menu.openMenu')}
-          aria-haspopup="dialog"
-          onClick={() => {
-            restoreDrawerFocus.current = false;
-            setDrawerOpen(true);
-          }}
+          aria-label={t('menu.dashboard')}
+          onClick={() => setDrawerOpen(true)}
         >
-          <MenuOutlined aria-hidden />
+          <MenuOutlined />
         </button>
       )}
     </div>

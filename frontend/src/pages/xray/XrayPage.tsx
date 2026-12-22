@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -19,13 +19,10 @@ import {
 
 import { useTheme } from '@/hooks/useTheme';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useUnsavedChangesGuard, type NavigationPredicate } from '@/hooks/useUnsavedChangesGuard';
 import { useXraySetting } from '@/hooks/useXraySetting';
 import type { XraySettingsValue } from '@/hooks/useXraySetting';
-import { XRAY_ROUTE_PATHS } from '@/routes/panelRoutes';
 import AppSidebar from '@/layouts/AppSidebar';
 import { JsonEditor } from '@/components/form';
-import { parseJsonObject } from '@/lib/xray/json-error';
 import { setMessageInstance } from '@/utils/messageBus';
 
 import { BasicsTab } from './basics';
@@ -33,13 +30,8 @@ import { propagateOutboundTagRename } from './basics/helpers';
 import { RoutingTab } from './routing';
 import { OutboundsTab } from './outbounds';
 import { BalancersTab } from './balancers';
-import {
-  cleanupOrphanedBalancerLoopbacks,
-  ensureMissingBalancerLoopbacks,
-  detectBalancerCycles,
-} from './balancers/balancer-loopback';
 import { DnsTab } from './dns';
-import { WarpModal, NordModal, PiaModal } from './overrides';
+import { WarpModal, NordModal } from './overrides';
 import './XrayPage.css';
 
 const SECTION_SLUGS = ['basic', 'routing', 'outbound', 'balancer', 'dns', 'advanced'];
@@ -51,9 +43,7 @@ export default function XrayPage() {
   const { isDark, isUltra, antdThemeConfig } = useTheme();
   const { isMobile } = useMediaQuery();
   const [messageApi, messageContextHolder] = message.useMessage();
-  useEffect(() => {
-    setMessageInstance(messageApi);
-  }, [messageApi]);
+  useEffect(() => { setMessageInstance(messageApi); }, [messageApi]);
   const xs = useXraySetting();
   const {
     fetched,
@@ -72,10 +62,12 @@ export default function XrayPage() {
     subscriptionOutboundTags,
     outboundsTraffic,
     outboundTestStates,
+    subscriptionTestStates,
     testingAll,
     fetchAll,
     resetOutboundsTraffic,
     testOutbound,
+    testSubscriptionOutbound,
     testAllOutbounds,
     saveAll,
     resetToDefault,
@@ -83,30 +75,10 @@ export default function XrayPage() {
 
   const [warpOpen, setWarpOpen] = useState(false);
   const [nordOpen, setNordOpen] = useState(false);
-  const [piaOpen, setPiaOpen] = useState(false);
   const [advSettings, setAdvSettings] = useState<AdvKey>('xraySetting');
   const location = useLocation();
   const navigate = useNavigate();
-  const shouldBlockNavigation = useCallback<NavigationPredicate>(
-    ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname &&
-      !(
-        XRAY_ROUTE_PATHS.has(currentLocation.pathname) &&
-        XRAY_ROUTE_PATHS.has(nextLocation.pathname)
-      ),
-    [],
-  );
-  const { modalHolder: unsavedModalHolder, confirmLeave } = useUnsavedChangesGuard({
-    dirty: !saveDisabled,
-    shouldBlock: shouldBlockNavigation,
-  });
-  const pathSection =
-    location.pathname === '/outbound'
-      ? 'outbound'
-      : location.pathname === '/routing'
-        ? 'routing'
-        : '';
-  const sectionSlug = pathSection || location.hash.replace(/^#/, '');
+  const sectionSlug = location.hash.replace(/^#/, '');
   const activeSection = SECTION_SLUGS.includes(sectionSlug) ? sectionSlug : 'basic';
 
   const mutate = useCallback(
@@ -121,18 +93,23 @@ export default function XrayPage() {
     [setTemplateSettings],
   );
 
+  async function onTestOutbound(idx: number, mode: string) {
+    const outbound = templateSettings?.outbounds?.[idx];
+    if (outbound) await testOutbound(idx, outbound, mode);
+  }
+
+  async function onTestSubscription(outbound: Record<string, unknown>, mode: string) {
+    const tag = typeof outbound?.tag === 'string' ? outbound.tag : '';
+    if (tag) await testSubscriptionOutbound(tag, outbound, mode);
+  }
+
   function onAddOutbound(outbound: Record<string, unknown>) {
     mutate((tt) => {
       if (!Array.isArray(tt.outbounds)) tt.outbounds = [];
       tt.outbounds.push(outbound as never);
     });
   }
-  function onResetOutbound(payload: {
-    index: number;
-    outbound: Record<string, unknown>;
-    oldTag?: string;
-    newTag?: string;
-  }) {
+  function onResetOutbound(payload: { index: number; outbound: Record<string, unknown>; oldTag?: string; newTag?: string }) {
     mutate((tt) => {
       if (!tt.outbounds || payload.index < 0) return;
       tt.outbounds[payload.index] = payload.outbound as never;
@@ -148,20 +125,29 @@ export default function XrayPage() {
       if (idx >= 0) tt.outbounds.splice(idx, 1);
     });
   }
+  function onRemoveOutboundByIndex(index: number) {
+    mutate((tt) => {
+      if (tt.outbounds && index >= 0) tt.outbounds.splice(index, 1);
+    });
+  }
+  function onRemoveRoutingRules(payload: { prefix: string }) {
+    mutate((tt) => {
+      const rules = tt.routing?.rules;
+      if (!Array.isArray(rules)) return;
+      tt.routing!.rules = rules.filter((r) => !r?.outboundTag?.startsWith?.(payload.prefix));
+    });
+  }
+
   const advancedText = useMemo(() => {
     if (advSettings === 'xraySetting') return xraySetting;
     const tpl = templateSettings;
     if (!tpl) return '';
     try {
       switch (advSettings) {
-        case 'inboundSettings':
-          return JSON.stringify(tpl.inbounds || [], null, 2);
-        case 'outboundSettings':
-          return JSON.stringify(tpl.outbounds || [], null, 2);
-        case 'routingRuleSettings':
-          return JSON.stringify(tpl.routing?.rules || [], null, 2);
-        default:
-          return '';
+        case 'inboundSettings': return JSON.stringify(tpl.inbounds || [], null, 2);
+        case 'outboundSettings': return JSON.stringify(tpl.outbounds || [], null, 2);
+        case 'routingRuleSettings': return JSON.stringify(tpl.routing?.rules || [], null, 2);
+        default: return '';
       }
     } catch {
       return '';
@@ -196,25 +182,12 @@ export default function XrayPage() {
   }
 
   function onSaveAll() {
-    const parsed = parseJsonObject(xraySetting, 'Advanced JSON');
-    if (!parsed.ok) {
-      messageApi.error(parsed.error);
+    try {
+      JSON.parse(xraySetting);
+    } catch (e) {
+      messageApi.error(`Advanced JSON: ${(e as Error).message}`);
       navigate('/xray#advanced');
       return;
-    }
-    if (templateSettings) {
-      const clone = JSON.parse(JSON.stringify(templateSettings));
-      ensureMissingBalancerLoopbacks(clone);
-      cleanupOrphanedBalancerLoopbacks(clone);
-      const cycles = detectBalancerCycles(clone);
-      if (cycles.length > 0) {
-        const names = cycles.map((c) => c.join(' → ')).join(', ');
-        messageApi.error(t('pages.xray.balancer.balancerFallbackCycle') + ' (' + names + ')');
-        return;
-      }
-      const serialized = JSON.stringify(clone, null, 2);
-      setXraySetting(serialized);
-      setTemplateSettings(clone);
     }
     saveAll();
   }
@@ -243,19 +216,17 @@ export default function XrayPage() {
             setTemplateSettings={setTemplateSettings}
             outboundsTraffic={outboundsTraffic}
             outboundTestStates={outboundTestStates}
+            subscriptionTestStates={subscriptionTestStates}
             testingAll={testingAll}
             inboundTags={inboundTags}
             subscriptionOutbounds={subscriptionOutbounds}
-            subscriptionOutboundTags={subscriptionOutboundTags}
-            openvpnEnabled={xs.openvpnEnabled}
-            openvpnStatuses={xs.openvpnStatuses}
             isMobile={isMobile}
             onResetTraffic={resetOutboundsTraffic}
-            onTest={testOutbound}
+            onTest={onTestOutbound}
+            onTestSubscription={onTestSubscription}
             onTestAll={testAllOutbounds}
             onShowWarp={() => setWarpOpen(true)}
             onShowNord={() => setNordOpen(true)}
-            onShowPia={() => setPiaOpen(true)}
             onRefreshXrayData={fetchAll}
           />
         );
@@ -271,7 +242,10 @@ export default function XrayPage() {
         );
       case 'dns':
         return (
-          <DnsTab templateSettings={templateSettings} setTemplateSettings={setTemplateSettings} />
+          <DnsTab
+            templateSettings={templateSettings}
+            setTemplateSettings={setTemplateSettings}
+          />
         );
       case 'advanced':
         return (
@@ -316,19 +290,12 @@ export default function XrayPage() {
   return (
     <ConfigProvider theme={antdThemeConfig}>
       {messageContextHolder}
-      {unsavedModalHolder}
       <Layout className={pageClass}>
-        <AppSidebar confirmLeave={confirmLeave} />
+        <AppSidebar />
 
         <Layout className="content-shell">
           <Layout.Content id="content-layout" className="content-area">
-            <Spin
-              aria-live="off"
-              spinning={spinning || !fetched}
-              delay={200}
-              description={t('loading')}
-              size="large"
-            >
+            <Spin spinning={spinning || !fetched} delay={200} description={t('loading')} size="large">
               {!fetched ? (
                 <div className="loading-spacer" />
               ) : fetchError ? (
@@ -336,11 +303,7 @@ export default function XrayPage() {
                   status="error"
                   title={t('somethingWentWrong')}
                   subTitle={fetchError}
-                  extra={
-                    <Button type="primary" onClick={fetchAll}>
-                      {t('check')}
-                    </Button>
-                  }
+                  extra={<Button type="primary" onClick={fetchAll}>{t('check')}</Button>}
                 />
               ) : (
                 <Row gutter={[isMobile ? 8 : 16, isMobile ? 0 : 12]}>
@@ -363,7 +326,9 @@ export default function XrayPage() {
                   </Col>
 
                   <Col span={24}>
-                    <Card hoverable>{sectionBody}</Card>
+                    <Card hoverable>
+                      {sectionBody}
+                    </Card>
                   </Col>
                 </Row>
               )}
@@ -385,13 +350,8 @@ export default function XrayPage() {
           onClose={() => setNordOpen(false)}
           onAddOutbound={onAddOutbound}
           onResetOutbound={onResetOutbound}
-        />
-        <PiaModal
-          open={piaOpen}
-          templateSettings={templateSettings}
-          onClose={() => setPiaOpen(false)}
-          onAddOutbound={onAddOutbound}
-          onResetOutbound={onResetOutbound}
+          onRemoveOutbound={onRemoveOutboundByIndex}
+          onRemoveRoutingRules={onRemoveRoutingRules}
         />
       </Layout>
     </ConfigProvider>

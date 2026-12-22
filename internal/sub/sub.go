@@ -5,7 +5,6 @@ package sub
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"io"
 	"io/fs"
 	"net"
@@ -55,7 +54,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	gin.SetMode(gin.ReleaseMode)
 
 	engine := gin.Default()
-	engine.Use(middleware.DatabaseWork(service.BeginDatabaseWork))
 
 	subDomain, err := s.settingService.GetSubDomain()
 	if err != nil {
@@ -63,11 +61,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	}
 
 	if subDomain != "" {
-		trustedProxyCIDRs := service.DefaultTrustedProxyCIDRs
-		if value, err := s.settingService.GetTrustedProxyCIDRs(); err == nil && strings.TrimSpace(value) != "" {
-			trustedProxyCIDRs = value
-		}
-		engine.Use(middleware.DomainValidatorMiddleware(subDomain, trustedProxyCIDRs))
+		engine.Use(middleware.DomainValidatorMiddleware(subDomain))
 	}
 
 	LinksPath, err := s.settingService.GetSubPath()
@@ -95,31 +89,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 
-	subClashAutoDetect, err := s.settingService.GetSubClashAutoDetect()
-	if err != nil {
-		subClashAutoDetect = false
-	}
-
-	subJsonAutoDetect, err := s.settingService.GetSubJsonAutoDetect()
-	if err != nil {
-		subJsonAutoDetect = false
-	}
-
-	subJsonAlwaysArray, err := s.settingService.GetSubJsonAlwaysArray()
-	if err != nil {
-		subJsonAlwaysArray = false
-	}
-
-	subJsonUserAgentRegex, err := s.settingService.GetSubJsonUserAgentRegex()
-	if err != nil {
-		subJsonUserAgentRegex = service.DefaultSubJsonUserAgentRegex
-	}
-
-	subClashUserAgentRegex, err := s.settingService.GetSubClashUserAgentRegex()
-	if err != nil {
-		subClashUserAgentRegex = service.DefaultSubClashUserAgentRegex
-	}
-
 	// Set base_path based on LinksPath for template rendering
 	// Ensure LinksPath ends with "/" for proper asset URL generation
 	basePath := LinksPath
@@ -136,33 +105,19 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 
-	RemarkTemplate, err := s.settingService.GetRemarkTemplate()
+	ShowInfo, err := s.settingService.GetSubShowInfo()
 	if err != nil {
-		RemarkTemplate = ""
+		return nil, err
+	}
+
+	RemarkModel, err := s.settingService.GetRemarkModel()
+	if err != nil {
+		RemarkModel = "-io"
 	}
 
 	SubUpdates, err := s.settingService.GetSubUpdates()
 	if err != nil {
 		SubUpdates = "10"
-	}
-
-	// Off by default; an unreadable limit falls back to the default instead of failing the start.
-	subRateLimitEnable, err := s.settingService.GetSubRateLimitEnable()
-	if err != nil {
-		return nil, err
-	}
-	var subRateLimiterInst *subRateLimiter
-	subRateTrustedCIDRs := service.DefaultTrustedProxyCIDRs
-	if subRateLimitEnable {
-		subRateLimit, err := s.settingService.GetSubRateLimit()
-		if err != nil || subRateLimit < 1 {
-			subRateLimit = subRateLimitDefaultPerMinute
-		}
-		subRateLimit = min(subRateLimit, subRateLimitMaxPerMinute)
-		subRateLimiterInst = newSubRateLimiter(subRateLimit, subRateLimitWindow)
-		if value, err := s.settingService.GetTrustedProxyCIDRs(); err == nil && strings.TrimSpace(value) != "" {
-			subRateTrustedCIDRs = value
-		}
 	}
 
 	SubJsonMux, err := s.settingService.GetSubJsonMux()
@@ -175,24 +130,9 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		SubJsonRules = ""
 	}
 
-	SubJsonRoutingRules, err := s.settingService.GetSubJsonRoutingRules()
-	if err != nil {
-		SubJsonRoutingRules = ""
-	}
-
-	SubJsonDns, err := s.settingService.GetSubJsonDns()
-	if err != nil {
-		SubJsonDns = ""
-	}
-
 	SubJsonFinalMask, err := s.settingService.GetSubJsonFinalMask()
 	if err != nil {
 		SubJsonFinalMask = ""
-	}
-
-	SubJsonObservatory, err := s.settingService.GetSubJsonObservatory()
-	if err != nil {
-		SubJsonObservatory = ""
 	}
 
 	SubClashEnableRouting, err := s.settingService.GetSubClashEnableRouting()
@@ -203,11 +143,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	SubClashRules, err := s.settingService.GetSubClashRules()
 	if err != nil {
 		SubClashRules = ""
-	}
-
-	SubClashRemoteDNS, err := s.settingService.GetSubClashRemoteDNS()
-	if err != nil {
-		SubClashRemoteDNS = false
 	}
 
 	SubTitle, err := s.settingService.GetSubTitle()
@@ -224,10 +159,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	if err != nil {
 		SubProfileUrl = ""
 	}
-	SubProfileMode, err := s.settingService.GetSubProfileMode()
-	if err != nil {
-		SubProfileMode = service.SubProfileModeNone
-	}
 
 	SubAnnounce, err := s.settingService.GetSubAnnounce()
 	if err != nil {
@@ -243,77 +174,6 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	if err != nil {
 		SubRoutingRules = ""
 	}
-
-	SubHideSettings, err := s.settingService.GetSubHideSettings()
-	if err != nil {
-		SubHideSettings = false
-	}
-
-	SubIncyEnableRouting, err := s.settingService.GetSubIncyEnableRouting()
-	if err != nil {
-		SubIncyEnableRouting = false
-	}
-
-	SubIncyRoutingRules, err := s.settingService.GetSubIncyRoutingRules()
-	if err != nil {
-		SubIncyRoutingRules = ""
-	}
-
-	happCfg := HappConfig{}
-	happCfg.AutoDetect, _ = s.settingService.GetSubHappAutoDetect()
-	happCfg.ProviderId, _ = s.settingService.GetSubHappProviderId()
-	happCfg.NewUrl, _ = s.settingService.GetSubHappNewUrl()
-	happCfg.FallbackUrl, _ = s.settingService.GetSubHappFallbackUrl()
-	happCfg.SubInfoColor, _ = s.settingService.GetSubHappSubInfoColor()
-	happCfg.SubInfoText, _ = s.settingService.GetSubHappSubInfoText()
-	happCfg.SubInfoButtonText, _ = s.settingService.GetSubHappSubInfoButtonText()
-	happCfg.SubInfoButtonLink, _ = s.settingService.GetSubHappSubInfoButtonLink()
-	happCfg.SubExpire, _ = s.settingService.GetSubHappSubExpire()
-	happCfg.SubExpireButtonLink, _ = s.settingService.GetSubHappSubExpireButtonLink()
-	happCfg.NotificationExpire, _ = s.settingService.GetSubHappNotificationExpire()
-	happCfg.NoLimit, _ = s.settingService.GetSubHappNoLimit()
-	happCfg.AlwaysHwid, _ = s.settingService.GetSubHappAlwaysHwid()
-	happCfg.TunMode, _ = s.settingService.GetSubHappTunMode()
-	happCfg.TunType, _ = s.settingService.GetSubHappTunType()
-	happCfg.ExcludeRoutes, _ = s.settingService.GetSubHappExcludeRoutes()
-	happCfg.ExcludeApns, _ = s.settingService.GetSubHappExcludeApns()
-	happCfg.ColorProfile, _ = s.settingService.GetSubHappColorProfile()
-	happCfg.PingType, _ = s.settingService.GetSubHappPingType()
-	happCfg.AutoConnect, _ = s.settingService.GetSubHappAutoConnect()
-	happCfg.AutoConnectType, _ = s.settingService.GetSubHappAutoConnectType()
-	happCfg.PerAppMode, _ = s.settingService.GetSubHappPerAppMode()
-	happCfg.PerAppList, _ = s.settingService.GetSubHappPerAppList()
-	happCfg.LocalProxyAuth, _ = s.settingService.GetSubHappLocalProxyAuth()
-
-	incyCfg := IncyConfig{}
-	incyCfg.AutoDetect, _ = s.settingService.GetSubIncyAppAutoDetect()
-	incyCfg.ProfileDescription, _ = s.settingService.GetSubIncyProfileDescription()
-	incyCfg.SortOrder, _ = s.settingService.GetSubIncySortOrder()
-	incyCfg.SupportEmail, _ = s.settingService.GetSubIncySupportEmail()
-	incyCfg.AnnounceUrl, _ = s.settingService.GetSubIncyAnnounceUrl()
-	incyCfg.PremiumUrl, _ = s.settingService.GetSubIncyPremiumUrl()
-	incyCfg.BannerText, _ = s.settingService.GetSubIncyBannerText()
-	incyCfg.BannerButtonText, _ = s.settingService.GetSubIncyBannerButtonText()
-	incyCfg.BannerButtonUrl, _ = s.settingService.GetSubIncyBannerButtonUrl()
-	incyCfg.BannerBgColor, _ = s.settingService.GetSubIncyBannerBgColor()
-	incyCfg.BannerButtonColor, _ = s.settingService.GetSubIncyBannerButtonColor()
-	incyCfg.HideUrl, _ = s.settingService.GetSubIncyHideUrl()
-	incyCfg.HideCheck, _ = s.settingService.GetSubIncyHideCheck()
-	incyCfg.NoLimitEnabled, _ = s.settingService.GetSubIncyNoLimitEnabled()
-	incyCfg.PerAppProxyEnable, _ = s.settingService.GetSubIncyPerAppEnable()
-	incyCfg.PerAppProxyMode, _ = s.settingService.GetSubIncyPerAppMode()
-	incyCfg.PerAppProxyList, _ = s.settingService.GetSubIncyPerAppList()
-	incyCfg.FragmentationEnable, _ = s.settingService.GetSubIncyFragmentationEnable()
-	incyCfg.FragmentationLength, _ = s.settingService.GetSubIncyFragmentLength()
-	incyCfg.FragmentationInterval, _ = s.settingService.GetSubIncyFragmentInterval()
-	incyCfg.FragmentationPackets, _ = s.settingService.GetSubIncyFragmentPackets()
-	incyCfg.NoisesEnable, _ = s.settingService.GetSubIncyNoisesEnable()
-	incyCfg.NoisesType, _ = s.settingService.GetSubIncyNoisesType()
-	incyCfg.NoisesPacket, _ = s.settingService.GetSubIncyNoisesPacket()
-	incyCfg.NoisesDelay, _ = s.settingService.GetSubIncyNoisesDelay()
-	incyCfg.ServerAddressResolveEnable, _ = s.settingService.GetSubIncyResolveEnable()
-	incyCfg.ServerAddressResolveDnsDomain, _ = s.settingService.GetSubIncyResolveDnsDomain()
-	incyCfg.ServerAddressResolveDnsIp, _ = s.settingService.GetSubIncyResolveDnsIp()
 
 	// set per-request localizer from headers/cookies
 	engine.Use(locale.LocalizerMiddleware())
@@ -369,43 +229,10 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 
 	g := engine.Group("/")
 
-	s.sub = NewSUBController(g,
-		WithSUBPath(LinksPath),
-		WithSUBJsonPath(JsonPath),
-		WithSUBClashPath(ClashPath),
-		WithSUBClashAutoDetect(subClashAutoDetect),
-		WithSUBClashUserAgentRegex(subClashUserAgentRegex),
-		WithSUBJsonAutoDetect(subJsonAutoDetect),
-		WithSUBJsonUserAgentRegex(subJsonUserAgentRegex),
-		WithSUBJsonAlwaysArray(subJsonAlwaysArray),
-		WithSUBJsonEnabled(subJsonEnable),
-		WithSUBClashEnabled(subClashEnable),
-		WithSUBEncryption(Encrypt),
-		WithSUBRemarkTemplate(RemarkTemplate),
-		WithSUBUpdateInterval(SubUpdates),
-		WithSUBJsonMux(SubJsonMux),
-		WithSUBJsonRules(SubJsonRules),
-		WithSUBJsonRoutingRules(SubJsonRoutingRules),
-		WithSUBJsonDns(SubJsonDns),
-		WithSUBJsonFinalMask(SubJsonFinalMask),
-		WithSUBJsonObservatory(SubJsonObservatory),
-		WithSUBClashEnableRouting(SubClashEnableRouting),
-		WithSUBClashRules(SubClashRules),
-		WithSUBClashRemoteDNS(SubClashRemoteDNS),
-		WithSUBTitle(SubTitle),
-		WithSUBSupportURL(SubSupportUrl),
-		WithSUBProfileURL(SubProfileUrl),
-		WithSUBProfileMode(SubProfileMode),
-		WithSUBAnnounce(SubAnnounce),
-		WithSUBEnableRouting(SubEnableRouting),
-		WithSUBRoutingRules(SubRoutingRules),
-		WithSUBHideSettings(SubHideSettings),
-		WithSUBHappConfig(happCfg),
-		WithSUBIncyConfig(incyCfg),
-		WithSUBIncyEnableRouting(SubIncyEnableRouting),
-		WithSUBIncyRoutingRules(SubIncyRoutingRules),
-		WithSUBRateLimit(subRateLimiterInst, subRateTrustedCIDRs),
-	)
+	s.sub = NewSUBController(
+		g, LinksPath, JsonPath, ClashPath, subJsonEnable, subClashEnable, Encrypt, ShowInfo, RemarkModel, SubUpdates,
+		SubJsonMux, SubJsonRules, SubJsonFinalMask, SubClashEnableRouting, SubClashRules, SubTitle, SubSupportUrl,
+		SubProfileUrl, SubAnnounce, SubEnableRouting, SubRoutingRules)
 
 	return engine, nil
 }
@@ -415,7 +242,7 @@ func (s *Server) Start() (err error) {
 	// This is an anonymous function, no function name
 	defer func() {
 		if err != nil {
-			_ = s.Stop()
+			s.Stop()
 		}
 	}()
 
@@ -450,7 +277,7 @@ func (s *Server) Start() (err error) {
 	}
 
 	listenAddr := net.JoinHostPort(listen, strconv.Itoa(port))
-	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", listenAddr)
+	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		return err
 	}
@@ -475,44 +302,28 @@ func (s *Server) Start() (err error) {
 
 	s.httpServer = &http.Server{
 		Handler: engine,
-		// The subscription server is the most exposed (public) listener; without
-		// these a few slow-header connections exhaust it (Slowloris). Mirrors the
-		// panel server timeouts in internal/web/web.go.
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       120 * time.Second,
 	}
 
-	go network.ServeHTTP(s.httpServer, listener, "Subscription server")
+	go func() {
+		s.httpServer.Serve(listener)
+	}()
 
 	return nil
 }
 
 // Stop gracefully shuts down the subscription server and closes the listener.
 func (s *Server) Stop() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return s.StopWithContext(ctx)
-}
-
-// StopWithContext drains subscription HTTP connections within the caller's deadline.
-func (s *Server) StopWithContext(ctx context.Context) error {
 	s.cancel()
-	if s.sub != nil {
-		s.sub.Close()
-	}
 
 	var err1 error
 	var err2 error
 	if s.httpServer != nil {
-		err1 = s.httpServer.Shutdown(ctx)
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer shutdownCancel()
+		err1 = s.httpServer.Shutdown(shutdownCtx)
 	}
 	if s.listener != nil {
 		err2 = s.listener.Close()
-		if errors.Is(err2, net.ErrClosed) {
-			err2 = nil
-		}
 	}
 	return common.Combine(err1, err2)
 }

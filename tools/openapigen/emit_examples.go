@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"strconv"
 	"strings"
 )
@@ -86,10 +85,6 @@ func (g *exampleGen) forType(t TypeRef, visited map[string]bool) any {
 		return []any{g.forType(*t.Element, visited)}
 	case KindMap:
 		return map[string]any{}
-	case KindUnion:
-		if len(t.Variants) > 0 {
-			return g.forType(t.Variants[0], visited)
-		}
 	case KindRef:
 		if t.Name == "nullable" {
 			return nil
@@ -109,9 +104,6 @@ func (g *exampleGen) forType(t TypeRef, visited map[string]bool) any {
 }
 
 func baseKind(t TypeRef) TypeRef {
-	if t.Kind == KindUnion && len(t.Variants) > 0 {
-		return t.Variants[0]
-	}
 	if t.Kind == KindRef && t.Name == "nullable" && t.Inner != nil {
 		return *t.Inner
 	}
@@ -124,7 +116,9 @@ func isVisitedRef(t TypeRef, visited map[string]bool) bool {
 
 func cloneVisited(in map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(in)+1)
-	maps.Copy(out, in)
+	for k, v := range in {
+		out[k] = v
+	}
 	return out
 }
 

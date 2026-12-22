@@ -97,11 +97,7 @@ func (g *schemaGen) typeSchema(t TypeRef) map[string]any {
 		}
 		return map[string]any{"type": "string"}
 	case KindInt:
-		sch := map[string]any{"type": "integer"}
-		if t.Name == "int64" {
-			sch["format"] = "int64"
-		}
-		return sch
+		return map[string]any{"type": "integer"}
 	case KindNumber:
 		return map[string]any{"type": "number"}
 	case KindBool:
@@ -110,24 +106,13 @@ func (g *schemaGen) typeSchema(t TypeRef) map[string]any {
 		return map[string]any{"type": "array", "items": g.typeSchema(*t.Element)}
 	case KindMap:
 		return map[string]any{"type": "object", "additionalProperties": g.typeSchema(*t.Value)}
-	case KindUnion:
-		variants := make([]any, 0, len(t.Variants))
-		for _, variant := range t.Variants {
-			variants = append(variants, g.typeSchema(variant))
-		}
-		return map[string]any{"oneOf": variants}
 	case KindAny, KindUnknown, KindRaw:
 		return map[string]any{}
 	case KindRef:
 		if t.Name == "nullable" {
 			inner := g.typeSchema(*t.Inner)
 			if ref, ok := inner["$ref"]; ok {
-				// OpenAPI 3.0 ignores nullable next to allOf/$ref, so null
-				// gets its own branch.
-				return map[string]any{"anyOf": []any{
-					map[string]any{"$ref": ref},
-					map[string]any{"type": "object", "nullable": true, "enum": []any{nil}},
-				}}
+				return map[string]any{"nullable": true, "allOf": []any{map[string]any{"$ref": ref}}}
 			}
 			inner["nullable"] = true
 			return inner

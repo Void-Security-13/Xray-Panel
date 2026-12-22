@@ -1,3 +1,9 @@
+.action-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .drag-handle {
   cursor: grab;
   opacity: 0.35;
@@ -6,36 +12,6 @@
   margin: -4px;
   touch-action: none;
   transition: opacity 0.15s;
-}
-
-.rule-comment-cell {
-  display: block;
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--ant-color-text-tertiary);
-}
-
-.rule-comment {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 2px 6px;
-  font-size: 12px;
-  color: var(--ant-color-text-tertiary);
-  border-radius: 4px;
-  background: var(--ant-color-fill-tertiary);
-  max-width: 100%;
-  overflow: hidden;
-}
-
-.rule-comment-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .drag-handle:hover {
@@ -56,6 +32,21 @@
 
 .drop-after > td {
   box-shadow: inset 0 -2px 0 0 var(--ant-color-primary);
+}
+
+.row-index {
+  font-weight: 500;
+  opacity: 0.7;
+  min-width: 18px;
+  text-align: right;
+}
+
+.action-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .criterion-flow {
@@ -121,9 +112,7 @@
   border: 1px solid var(--ant-color-border);
   border-radius: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-  transition:
-    opacity 0.15s,
-    box-shadow 0.15s;
+  transition: opacity 0.15s, box-shadow 0.15s;
 }
 
 .rule-list > .rule-card:not(:last-child)::after {
@@ -242,7 +231,7 @@
   opacity: 0.4;
 }
 
-.rule-disabled {
-  opacity: 0.5;
-  filter: grayscale(1);
+.hint-alert {
+  text-align: center;
 }
+

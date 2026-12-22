@@ -1,10 +1,9 @@
-import { screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import { Form } from 'antd';
+import { Form, type FormInstance } from 'antd';
 import type { ReactNode } from 'react';
-import { FormProvider, useForm } from 'react-hook-form';
 
 import {
+  ExternalProxyForm,
   GrpcForm,
   HttpUpgradeForm,
   KcpForm,
@@ -19,120 +18,111 @@ import { renderWithProviders, fieldLabels } from './test-utils';
 
 function FormHarness({
   children,
-  defaultValues,
+  initialValues,
 }: {
-  children: ReactNode;
-  defaultValues?: Record<string, unknown>;
+  children: (form: FormInstance<InboundFormValues>) => ReactNode;
+  initialValues?: Record<string, unknown>;
 }) {
-  const methods = useForm<InboundFormValues>({ defaultValues: defaultValues as never });
-  return (
-    <FormProvider {...methods}>
-      <Form>{children}</Form>
-    </FormProvider>
-  );
+  const [form] = Form.useForm<InboundFormValues>();
+  return <Form form={form} initialValues={initialValues}>{children(form)}</Form>;
 }
 
-function renderInForm(node: ReactNode, defaultValues?: Record<string, unknown>) {
-  return renderWithProviders(<FormHarness defaultValues={defaultValues}>{node}</FormHarness>);
+function renderInForm(
+  node: (form: FormInstance<InboundFormValues>) => ReactNode,
+  initialValues?: Record<string, unknown>,
+) {
+  return renderWithProviders(<FormHarness initialValues={initialValues}>{node}</FormHarness>);
 }
 
 const noop = () => {};
 
 describe('inbound transport forms', () => {
   it('RawForm field structure is stable', () => {
-    renderInForm(<RawForm />);
+    renderInForm(() => <RawForm />);
     expect(fieldLabels()).toMatchSnapshot();
   });
 
   it('WsForm field structure is stable', () => {
-    renderInForm(<WsForm />);
+    renderInForm(() => <WsForm />);
     expect(fieldLabels()).toMatchSnapshot();
   });
 
   it('GrpcForm field structure is stable', () => {
-    renderInForm(<GrpcForm />);
+    renderInForm(() => <GrpcForm />);
     expect(fieldLabels()).toMatchSnapshot();
   });
 
   it('KcpForm field structure is stable', () => {
-    renderInForm(<KcpForm />);
+    renderInForm(() => <KcpForm />);
     expect(fieldLabels()).toMatchSnapshot();
   });
 
   it('HttpUpgradeForm field structure is stable', () => {
-    renderInForm(<HttpUpgradeForm />);
+    renderInForm(() => <HttpUpgradeForm />);
     expect(fieldLabels()).toMatchSnapshot();
   });
 
   it('XhttpForm field structure is stable', () => {
-    renderInForm(<XhttpForm />);
+    renderInForm((form) => <XhttpForm form={form} />);
     expect(fieldLabels()).toMatchSnapshot();
   });
 
-  it('SockoptForm field structure is stable (server-side fields only)', () => {
-    /* The inbound sockopt form shows only server/listening-side fields;
-       outbound-only fields (dialerProxy, domainStrategy, interface,
-       addressPortStrategy, happyEyeballs, tcpMptcp) live in the outbound form. */
-    renderInForm(<SockoptForm toggleSockopt={noop} network="tcp" />, {
-      streamSettings: { sockopt: { mark: 0 } },
-    });
+  it('ExternalProxyForm field structure is stable (one TLS entry)', () => {
+    renderInForm(
+      () => <ExternalProxyForm toggleExternalProxy={noop} />,
+      {
+        streamSettings: {
+          externalProxy: [{
+            forceTls: 'tls',
+            dest: '',
+            port: 443,
+            remark: '',
+            sni: '',
+            fingerprint: '',
+            alpn: [],
+          }],
+        },
+      },
+    );
+    expect(fieldLabels()).toMatchSnapshot();
+  });
+
+  it('SockoptForm field structure is stable (enabled + happy eyeballs)', () => {
+    renderInForm(
+      () => <SockoptForm toggleSockopt={noop} />,
+      { streamSettings: { sockopt: { happyEyeballs: {} } } },
+    );
     expect(fieldLabels()).toMatchSnapshot();
   });
 });
 
 describe('inbound security forms', () => {
   it('TlsForm field structure is stable', () => {
-    renderInForm(
+    renderInForm(() => (
       <TlsForm
         saving={false}
         setCertFromPanel={noop}
         clearCertFiles={noop}
-        pinFromCert={noop}
-        pinFromRemote={noop}
+        generateRandomPinHash={noop}
         getNewEchCert={noop}
         clearEchCert={noop}
-      />,
-    );
+      />
+    ));
     expect(fieldLabels()).toMatchSnapshot();
   });
 
   it('RealityForm field structure is stable', () => {
-    renderInForm(
+    renderInForm(() => (
       <RealityForm
         saving={false}
-        scanning={false}
-        scanResult={null}
-        scanRealityTarget={noop}
-        scanRealityCandidates={async () => []}
-        applyRealityScanResult={noop}
+        randomizeRealityTarget={noop}
         randomizeShortIds={noop}
-        randomizeSpiderX={noop}
         genRealityKeypair={noop}
         clearRealityKeypair={noop}
         genMldsa65={noop}
         clearMldsa65={noop}
-      />,
-    );
+      />
+    ));
     expect(fieldLabels()).toMatchSnapshot();
-  });
-
-  it('RealityForm warns that clients need an X25519MLKEM768 key share', () => {
-    renderInForm(
-      <RealityForm
-        saving={false}
-        scanning={false}
-        scanResult={null}
-        scanRealityTarget={noop}
-        scanRealityCandidates={async () => []}
-        applyRealityScanResult={noop}
-        randomizeShortIds={noop}
-        randomizeSpiderX={noop}
-        genRealityKeypair={noop}
-        clearRealityKeypair={noop}
-        genMldsa65={noop}
-        clearMldsa65={noop}
-      />,
-    );
-    expect(screen.getByText(/X25519MLKEM768 key share/)).toBeTruthy();
   });
 });

@@ -20,12 +20,15 @@ export interface TrafficDisplay {
 
 const DISABLED_STROKE = {
   light: '#bcbcbc',
-  dark: 'rgb(96, 46, 54)',
+  dark: 'rgb(72, 84, 105)',
 } as const;
 
 const UNLIMITED_STROKE = '#722ed1';
 
-export function computeTrafficDisplay(input: TrafficDisplayInput, isDark: boolean): TrafficDisplay {
+export function computeTrafficDisplay(
+  input: TrafficDisplayInput,
+  isDark: boolean,
+): TrafficDisplay {
   const up = input.up || 0;
   const down = input.down || 0;
   const used = up + down;

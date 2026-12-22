@@ -7,9 +7,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"golang.org/x/sys/windows"
-
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"golang.org/x/sys/windows"
 )
 
 var (
@@ -37,7 +36,7 @@ func ensureKillOnExitJob() (windows.Handle, error) {
 			uint32(unsafe.Sizeof(info)),
 		)
 		if err != nil {
-			_ = windows.CloseHandle(h)
+			windows.CloseHandle(h)
 			killOnExitJobErr = err
 			return
 		}
@@ -60,7 +59,7 @@ func attachChildLifetime(cmd *exec.Cmd) {
 		logger.Warningf("mtproto: OpenProcess for job attach failed: %v", err)
 		return
 	}
-	defer func() { _ = windows.CloseHandle(h) }()
+	defer windows.CloseHandle(h)
 	if err := windows.AssignProcessToJobObject(job, h); err != nil {
 		logger.Warningf("mtproto: AssignProcessToJobObject failed: %v", err)
 	}

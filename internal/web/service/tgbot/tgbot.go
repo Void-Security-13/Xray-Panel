@@ -4,10 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
-	"fmt"
-	"html"
 	"math/big"
-	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -17,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
@@ -25,7 +22,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 
 	"github.com/mymmrac/telego"
-	ta "github.com/mymmrac/telego/telegoapi"
 	th "github.com/mymmrac/telego/telegohandler"
 	"github.com/valyala/fasthttp"
 	"github.com/valyala/fasthttp/fasthttpproxy"
@@ -33,11 +29,6 @@ import (
 
 var (
 	bot *telego.Bot
-	// botMu guards bot: EnsureBot may replace it while a background goroutine
-	// (the screen artwork warm-up) is still using the previous liveBot().
-	botMu sync.RWMutex
-	// botStop is closed by StopBot to end every in-flight call of the live bot.
-	botStop chan struct{}
 
 	// botCancel stores the function to cancel the context, stopping Long Polling gracefully.
 	botCancel context.CancelFunc
@@ -48,16 +39,13 @@ var (
 
 	botHandler  *th.BotHandler
 	adminIds    []int64
-	adminTopics map[int64]int // admin chat -> forum topic (message_thread_id)
 	isRunning   bool
 	hostname    string
 	hashStorage *global.HashStorage
 
-	// EventBus is set from web layer to publish login/security events.
-	EventBus *eventbus.Bus
-
 	// Performance improvements
-	messageWorkerPool chan struct{} // Semaphore for limiting concurrent message processing
+	messageWorkerPool   chan struct{} // Semaphore for limiting concurrent message processing
+	optimizedHTTPClient *http.Client  // HTTP client with connection pooling and timeouts
 
 	// Simple cache for frequently accessed data
 	statusCache struct {
@@ -71,151 +59,27 @@ var (
 		timestamp time.Time
 		mutex     sync.RWMutex
 	}
+
+	// clients data to adding new client. receiver_inbound_IDs is the set of
+	// inbounds the new client will be attached to; receiver_inbound_ID mirrors
+	// the primary pick for the legacy attach-picker entry point. Per-protocol
+	// secrets (UUID, password, flow, method) are filled per-inbound on submit
+	// by ClientService.fillProtocolDefaults, so the bot only tracks universal
+	// client fields here.
+	receiver_inbound_ID  int
+	receiver_inbound_IDs []int
+	client_Email         string
+	client_LimitIP       int
+	client_TotalGB       int64
+	client_ExpiryTime    int64
+	client_Enable        bool
+	client_TgID          string
+	client_SubID         string
+	client_Comment       string
+	client_Reset         int
 )
 
-// liveBot is the current connection, or nil before login and after logout.
-func liveBot() *telego.Bot {
-	botMu.RLock()
-	defer botMu.RUnlock()
-	return bot
-}
-
-// clientDraft is one chat's add-client wizard state. Per-protocol secrets are
-// filled per-inbound on submit, so only the universal fields live here.
-type clientDraft struct {
-	sync.Mutex
-	receiverInboundID  int
-	receiverInboundIDs []int
-	email              string
-	limitIP            int
-	totalGB            int64
-	expiryTime         int64
-	enable             bool
-	tgID               string
-	subID              string
-	comment            string
-	reset              int
-}
-
-// chatUser names the admin a wizard belongs to. A private chat's ids are equal;
-// in a group they are not, and each admin at its keyboard fills in their own.
-type chatUser struct {
-	chatID int64
-	userID int64
-}
-
-// messageActor reads the sender off a message. A post without one (a channel)
-// keys to user 0, an id no admin can hold.
-func messageActor(message telego.Message) chatUser {
-	if message.From == nil {
-		return chatUser{chatID: message.Chat.ID}
-	}
-	return chatUser{chatID: message.Chat.ID, userID: message.From.ID}
-}
-
-// callbackActor reads the admin who tapped the button, not the chat the keyboard
-// sits in: every admin in a group sees the same keyboard.
-func callbackActor(callbackQuery *telego.CallbackQuery) chatUser {
-	return chatUser{chatID: callbackQuery.Message.GetChat().ID, userID: callbackQuery.From.ID}
-}
-
-// clientDrafts keys a draft by the admin filling it in: the steps arrive on the
-// worker pool, so one draft let two admins fill in one client between them.
-type clientDrafts struct {
-	mu     sync.Mutex
-	drafts map[chatUser]*clientDraft
-}
-
-var addClientDrafts = &clientDrafts{drafts: make(map[chatUser]*clientDraft)}
-
-func (s *clientDrafts) forActor(actor chatUser) *clientDraft {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	draft, ok := s.drafts[actor]
-	if !ok {
-		draft = &clientDraft{}
-		s.drafts[actor] = draft
-	}
-	return draft
-}
-
-func (s *clientDrafts) reset(actor chatUser) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.drafts, actor)
-}
-
-// isAddClientStep reports whether callback data belongs to the add-client
-// wizard, the only flow that reads or writes a draft.
-func isAddClientStep(data string) bool {
-	return strings.HasPrefix(data, "add_client")
-}
-
-func (s *clientDrafts) resetAll() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.drafts = make(map[chatUser]*clientDraft)
-}
-
-// userStateStore guards the per-admin conversation states. The Telegram command
-// and callback handlers run on a worker-pool goroutine while the message handler
-// runs on the dispatch goroutine, so a bare map would be a concurrent-map-write
-// crash. It also expires abandoned conversations so a user who starts a flow and
-// goes silent doesn't leave an entry forever.
-type userStateStore struct {
-	mu        sync.Mutex
-	states    map[chatUser]userStateEntry
-	lastPrune time.Time
-}
-
-type userStateEntry struct {
-	state string
-	at    time.Time
-}
-
-var userStateMgr = &userStateStore{states: make(map[chatUser]userStateEntry)}
-
-func (s *userStateStore) set(actor chatUser, state string) {
-	s.mu.Lock()
-	s.states[actor] = userStateEntry{state: state, at: time.Now()}
-	s.mu.Unlock()
-}
-
-func (s *userStateStore) get(actor chatUser) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, ok := s.states[actor]
-	return e.state, ok
-}
-
-func (s *userStateStore) clear(actor chatUser) {
-	s.mu.Lock()
-	delete(s.states, actor)
-	s.mu.Unlock()
-}
-
-func (s *userStateStore) reset() {
-	s.mu.Lock()
-	s.states = make(map[chatUser]userStateEntry)
-	s.mu.Unlock()
-}
-
-// maybePrune drops conversations older than maxAge, at most once per maxAge so a
-// busy bot doesn't sweep the whole map on every message.
-func (s *userStateStore) maybePrune(maxAge time.Duration) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	if now.Sub(s.lastPrune) < maxAge {
-		return
-	}
-	s.lastPrune = now
-	for id, e := range s.states {
-		if now.Sub(e.at) > maxAge {
-			delete(s.states, id)
-		}
-	}
-}
+var userStates = make(map[int64]string)
 
 // LoginStatus represents the result of a login attempt.
 type LoginStatus byte
@@ -253,19 +117,9 @@ func (t *Tgbot) NewTgbot() *Tgbot {
 	return new(Tgbot)
 }
 
-// I18nBot retrieves a localized message for the bot interface. Every message is sent
-// HTML-parsed, so param values (remarks, e-mails, errors) are escaped here.
+// I18nBot retrieves a localized message for the bot interface.
 func (t *Tgbot) I18nBot(name string, params ...string) string {
-	escaped := make([]string, len(params))
-	for i, param := range params {
-		key, value, found := strings.Cut(param, "==")
-		if !found {
-			escaped[i] = param
-			continue
-		}
-		escaped[i] = key + "==" + html.EscapeString(value)
-	}
-	return locale.I18n(locale.Bot, name, escaped...)
+	return locale.I18n(locale.Bot, name, params...)
 }
 
 // GetHashStorage returns the hash storage instance for callback queries.
@@ -331,6 +185,17 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 	// Initialize worker pool for concurrent message processing (max 10 concurrent handlers)
 	messageWorkerPool = make(chan struct{}, 10)
 
+	// Initialize optimized HTTP client with connection pooling
+	optimizedHTTPClient = &http.Client{
+		Timeout: 15 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 10,
+			IdleConnTimeout:     30 * time.Second,
+			DisableKeepAlives:   false,
+		},
+	}
+
 	t.SetHostname()
 
 	// Get Telegram bot token
@@ -347,20 +212,35 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 		return err
 	}
 
-	parsedAdminIds, parsedAdminTopics, err := parseAdminChats(tgBotID)
-	if err != nil {
-		logger.Warning("Failed to parse admin ID from Telegram bot chat ID:", err)
-		return err
+	parsedAdminIds := make([]int64, 0)
+	// Parse admin IDs from comma-separated string
+	if tgBotID != "" {
+		for adminID := range strings.SplitSeq(tgBotID, ",") {
+			id, err := strconv.ParseInt(adminID, 10, 64)
+			if err != nil {
+				logger.Warning("Failed to parse admin ID from Telegram bot chat ID:", err)
+				return err
+			}
+			parsedAdminIds = append(parsedAdminIds, int64(id))
+		}
 	}
 	tgBotMutex.Lock()
 	adminIds = parsedAdminIds
-	adminTopics = parsedAdminTopics
 	tgBotMutex.Unlock()
 
 	// Get Telegram bot proxy URL
 	tgBotProxy, err := t.settingService.GetTgBotProxy()
 	if err != nil {
 		logger.Warning("Failed to get Telegram bot proxy URL:", err)
+	}
+
+	// Fall back to the panel-wide egress bridge when no dedicated bot proxy is
+	// set. Resolved once at bot start: if Xray comes up later, the bot keeps
+	// its direct connection until it is restarted.
+	if tgBotProxy == "" {
+		if egress := t.settingService.PanelEgressProxyURL(); egress != "" && isSupportedBotProxyScheme(egress) {
+			tgBotProxy = egress
+		}
 	}
 
 	// Get Telegram bot API server URL
@@ -370,24 +250,13 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 	}
 
 	// Create new Telegram bot instance
-	stop := make(chan struct{})
-	botMu.Lock()
-	bot, err = t.NewBot(tgBotToken, tgBotProxy, tgBotAPIServer, stop)
-	if err == nil {
-		botStop = stop
-	}
-	botMu.Unlock()
+	bot, err = t.NewBot(tgBotToken, tgBotProxy, tgBotAPIServer)
 	if err != nil {
 		logger.Error("Failed to initialize Telegram bot API:", err)
 		return err
 	}
 
-	// Off the start path: with Telegram unreachable these block for a minute,
-	// holding the panel's signal loop and the sub server behind them.
-	go func(b *telego.Bot) {
-		t.resolveScreenArt()
-		t.trySetBotCommands(b)
-	}(liveBot())
+	t.trySetBotCommands(bot)
 
 	// Start receiving Telegram bot messages
 	tgBotMutex.Lock()
@@ -408,11 +277,12 @@ func (t *Tgbot) trySetBotCommands(bot *telego.Bot) {
 		}
 	}()
 
-	// Only /start is advertised: the rest of the actions live on buttons, and
-	// the old list merely duplicated the menu. The commands still work.
 	err := bot.SetMyCommands(context.Background(), &telego.SetMyCommandsParams{
 		Commands: []telego.BotCommand{
 			{Command: "start", Description: t.I18nBot("tgbot.commands.startDesc")},
+			{Command: "help", Description: t.I18nBot("tgbot.commands.helpDesc")},
+			{Command: "status", Description: t.I18nBot("tgbot.commands.statusDesc")},
+			{Command: "id", Description: t.I18nBot("tgbot.commands.idDesc")},
 		},
 	})
 	if err != nil {
@@ -427,7 +297,7 @@ func isSupportedBotProxyScheme(proxyUrl string) bool {
 }
 
 // createRobustFastHTTPClient creates a fasthttp.Client with proper connection handling
-func (t *Tgbot) createRobustFastHTTPClient(proxyUrl string, panelEgress func() string) *fasthttp.Client {
+func (t *Tgbot) createRobustFastHTTPClient(proxyUrl string) *fasthttp.Client {
 	client := &fasthttp.Client{
 		// Connection timeouts
 		ReadTimeout:                   30 * time.Second,
@@ -441,10 +311,10 @@ func (t *Tgbot) createRobustFastHTTPClient(proxyUrl string, panelEgress func() s
 		MaxConnWaitTimeout:            10 * time.Second,
 		DisableHeaderNamesNormalizing: false,
 		DisablePathNormalizing:        false,
-		// resetTimeout stays false to keep the pre-RetryIfErr retry timing.
-		RetryIfErr: func(request *fasthttp.Request, _ int, _ error) (bool, bool) {
-			method := string(request.Header.Method())
-			return false, method == "GET" || method == "POST"
+		// Retry on connection errors
+		RetryIf: func(request *fasthttp.Request) bool {
+			// Retry on connection errors for GET requests
+			return string(request.Header.Method()) == "GET" || string(request.Header.Method()) == "POST"
 		},
 	}
 
@@ -454,26 +324,13 @@ func (t *Tgbot) createRobustFastHTTPClient(proxyUrl string, panelEgress func() s
 		} else {
 			client.Dial = fasthttpproxy.FasthttpHTTPDialer(proxyUrl)
 		}
-	} else if panelEgress != nil {
-		client.Dial = panelEgressDial(panelEgress)
 	}
 
 	return client
 }
 
-// panelEgressDial resolves the panel egress bridge per connection, so a bridge
-// that comes up after bot start (Xray started later) is used without a restart.
-func panelEgressDial(resolve func() string) fasthttp.DialFunc {
-	return func(addr string) (net.Conn, error) {
-		if bridge := resolve(); bridge != "" {
-			return fasthttpproxy.FasthttpSocksDialer(bridge)(addr)
-		}
-		return fasthttp.Dial(addr)
-	}
-}
-
 // NewBot creates a new Telegram bot instance with optional proxy and API server settings.
-func (t *Tgbot) NewBot(token string, proxyUrl string, apiServerUrl string, stopped <-chan struct{}) (*telego.Bot, error) {
+func (t *Tgbot) NewBot(token string, proxyUrl string, apiServerUrl string) (*telego.Bot, error) {
 	// Validate proxy URL if provided
 	if proxyUrl != "" {
 		if !isSupportedBotProxyScheme(proxyUrl) {
@@ -497,14 +354,11 @@ func (t *Tgbot) NewBot(token string, proxyUrl string, apiServerUrl string, stopp
 	}
 
 	// Create robust fasthttp client
-	client := t.createRobustFastHTTPClient(proxyUrl, t.settingService.PanelEgressProxyURL)
+	client := t.createRobustFastHTTPClient(proxyUrl)
 
 	// Build bot options
 	var options []telego.BotOption
-	options = append(options, telego.WithAPICaller(stoppableCaller{
-		inner:   ta.FastHTTPCaller{Client: client},
-		stopped: stopped,
-	}))
+	options = append(options, telego.WithFastHTTPClient(client))
 
 	if apiServerUrl != "" {
 		options = append(options, telego.WithAPIServer(apiServerUrl))
@@ -520,70 +374,7 @@ func (t *Tgbot) IsRunning() bool {
 	return isRunning
 }
 
-// adminSnapshot returns the admin chat list under the mutex Start and Stop
-// replace it under: a torn slice header is not a harmless race.
-func adminSnapshot() []int64 {
-	tgBotMutex.Lock()
-	defer tgBotMutex.Unlock()
-	return slices.Clone(adminIds)
-}
-
-// parseAdminChats reads "chatId[:topicId],..."; the optional topic targets a
-// forum topic in a supergroup, e.g. "123456789,-1001234567890:42".
-func parseAdminChats(raw string) ([]int64, map[int64]int, error) {
-	ids := make([]int64, 0)
-	topics := make(map[int64]int)
-	if strings.TrimSpace(raw) == "" {
-		return ids, topics, nil
-	}
-	for entry := range strings.SplitSeq(raw, ",") {
-		entry = strings.TrimSpace(entry)
-		chatPart, topicPart, hasTopic := strings.Cut(entry, ":")
-		id, err := strconv.ParseInt(strings.TrimSpace(chatPart), 10, 64)
-		if err != nil {
-			return nil, nil, err
-		}
-		topic := 0
-		if hasTopic {
-			topic, err = strconv.Atoi(strings.TrimSpace(topicPart))
-			if err != nil {
-				return nil, nil, err
-			}
-			if topic <= 0 {
-				return nil, nil, fmt.Errorf("invalid topic ID %q for chat %d", topicPart, id)
-			}
-		}
-		// General is thread 1 internally, but the Bot API only reaches it with no thread id.
-		if hasTopic && topic != generalTopicID {
-			if prev, ok := topics[id]; ok && prev != topic {
-				return nil, nil, fmt.Errorf("chat %d has more than one topic configured", id)
-			}
-			topics[id] = topic
-		}
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	return ids, topics, nil
-}
-
-const generalTopicID = 1
-
-// adminTopic returns the forum topic configured for chatId, or 0 when the
-// chat has none and messages should go to the chat itself.
-func adminTopic(chatId int64) int {
-	tgBotMutex.Lock()
-	defer tgBotMutex.Unlock()
-	return adminTopics[chatId]
-}
-
-// inAdminTopic routes a document to the configured forum topic of its chat.
-func inAdminTopic(document *telego.SendDocumentParams) *telego.SendDocumentParams {
-	document.MessageThreadID = adminTopic(document.ChatID.ID)
-	return document
-}
-
-// SetHostname sets the hostname for the liveBot().
+// SetHostname sets the hostname for the bot.
 func (t *Tgbot) SetHostname() {
 	host, err := os.Hostname()
 	if err != nil {
@@ -601,7 +392,6 @@ func (t *Tgbot) Stop() {
 	logger.Info("Stop Telegram receiver ...")
 	tgBotMutex.Lock()
 	adminIds = nil
-	adminTopics = nil
 	tgBotMutex.Unlock()
 }
 
@@ -617,23 +407,12 @@ func StopBot() {
 	isRunning = false
 	tgBotMutex.Unlock()
 
-	botMu.Lock()
-	if botStop != nil {
-		close(botStop)
-		botStop = nil
-	}
-	botMu.Unlock()
-
-	userStateMgr.reset()
-	addClientDrafts.resetAll()
-	broadcastResetAll()
-
 	if handler != nil {
-		_ = handler.Stop()
+		handler.Stop()
 	}
 
 	if cancel != nil {
-		logger.Info("Sending cancellation signal to Telegram liveBot()...")
+		logger.Info("Sending cancellation signal to Telegram bot...")
 		// Cancels the context passed to UpdatesViaLongPolling; this closes updates channel
 		// and lets botHandler.Start() exit cleanly.
 		cancel()
@@ -675,6 +454,11 @@ func (t *Tgbot) randomLowerAndNum(length int) string {
 		bytes[i] = charset[randomIndex.Int64()]
 	}
 	return string(bytes)
+}
+
+// int64Contains checks if an int64 slice contains a specific item.
+func int64Contains(slice []int64, item int64) bool {
+	return slices.Contains(slice, item)
 }
 
 // isSingleWord checks if the text contains only a single word.

@@ -17,31 +17,27 @@ var validate = validator.New(validator.WithRequiredStructEnabled())
 
 func BindAndValidate[T any](c *gin.Context) (*T, bool) {
 	var dst T
-	if !BindAndValidateInto(c, &dst) {
+	if err := c.ShouldBind(&dst); err != nil {
+		writeBindFailure(c, err)
+		return nil, false
+	}
+	if err := validate.Struct(&dst); err != nil {
+		writeBindFailure(c, err)
 		return nil, false
 	}
 	return &dst, true
 }
 
 func BindAndValidateInto(c *gin.Context, dst any) bool {
-	if err := BindAndValidateRequest(c, dst); err != nil {
+	if err := c.ShouldBind(dst); err != nil {
+		writeBindFailure(c, err)
+		return false
+	}
+	if err := validate.Struct(dst); err != nil {
 		writeBindFailure(c, err)
 		return false
 	}
 	return true
-}
-
-// BindAndValidateRequest lets callers choose how much of a binding error to expose.
-func BindAndValidateRequest(c *gin.Context, dst any) error {
-	if err := c.ShouldBind(dst); err != nil {
-		return err
-	}
-	return validate.Struct(dst)
-}
-
-// ValidateStruct runs the shared request validator on a pre-decoded struct.
-func ValidateStruct(dst any) error {
-	return validate.Struct(dst)
 }
 
 func BindJSONAndValidate[T any](c *gin.Context) (*T, bool) {
@@ -84,7 +80,8 @@ type ValidationPayload struct {
 func writeBindFailure(c *gin.Context, err error) {
 	payload := ValidationPayload{Issues: []FieldIssue{}, Message: err.Error()}
 
-	if ve, ok := errors.AsType[validator.ValidationErrors](err); ok {
+	var ve validator.ValidationErrors
+	if errors.As(err, &ve) {
 		payload.Issues = make([]FieldIssue, 0, len(ve))
 		for _, fe := range ve {
 			payload.Issues = append(payload.Issues, FieldIssue{
@@ -105,7 +102,7 @@ func writeBindFailure(c *gin.Context, err error) {
 
 func init() {
 	validate.RegisterTagNameFunc(func(fld reflect.StructField) string {
-		name, _, _ := strings.Cut(fld.Tag.Get("json"), ",")
+		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
 		if name == "-" || name == "" {
 			return fld.Name
 		}

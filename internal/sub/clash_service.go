@@ -1,224 +1,68 @@
 package sub
 
 import (
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"maps"
-	"net/netip"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/goccy/go-json"
 	yaml "github.com/goccy/go-yaml"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
 type SubClashService struct {
-	enableRouting  bool
-	clashRules     string
-	clashRemoteDNS bool
-	SubService     *SubService
+	enableRouting bool
+	clashRules    string
+	SubService    *SubService
 }
 
-var errNoLegacyClashProxies = errors.New("no Clash for Windows-compatible proxies found; use the Mihomo subscription for modern proxy types")
-
-func NewSubClashService(enableRouting bool, clashRules string, clashRemoteDNS bool, subService *SubService) *SubClashService {
-	return &SubClashService{enableRouting: enableRouting, clashRules: clashRules, clashRemoteDNS: clashRemoteDNS, SubService: subService}
+func NewSubClashService(enableRouting bool, clashRules string, subService *SubService) *SubClashService {
+	return &SubClashService{enableRouting: enableRouting, clashRules: clashRules, SubService: subService}
 }
 
 func (s *SubClashService) GetClash(subId string, host string) (string, string, error) {
-	return s.getClash(subId, host, false, nil)
-}
-
-func (s *SubClashService) GetClashLegacy(subId string, host string) (string, string, error) {
-	return s.getClash(subId, host, true, nil)
-}
-
-func (s *SubClashService) getClash(subId string, host string, legacy bool, observation *subscriptionFetchObservation) (string, string, error) {
-	subReq := s.SubService.ForRequest(host)
-	subReq.fetchObservation = observation
-	subReq.subscriptionBody = true
-	inbounds, err := subReq.getInboundsBySubId(subId)
-	if err != nil {
+	// Set per-request state so resolveInboundAddress sees the node map.
+	s.SubService.PrepareForRequest(host)
+	inbounds, err := s.SubService.getInboundsBySubId(subId)
+	if err != nil || len(inbounds) == 0 {
 		return "", "", err
-	}
-	externalLinks, err := subReq.getClientExternalLinksBySubId(subId)
-	if err != nil {
-		return "", "", err
-	}
-	if len(inbounds) == 0 && len(externalLinks) == 0 {
-		return "", "", nil
 	}
 
 	var proxies []map[string]any
-	var ordered []orderedSubEntry[func() []map[string]any]
-	var hasInactiveExternal bool
-	var hasBoundClosed bool
-	var hasEnabledClient bool
 
 	seenEmails := make(map[string]struct{})
 	for _, inbound := range inbounds {
-		clients := subReq.matchingWireguardDeviceClients(inbound, subId)
+		clients := s.SubService.matchingClients(inbound, subId)
 		if len(clients) == 0 {
 			continue
 		}
-		if inbound.ExcludeFromSub {
-			if countHiddenClients(clients, seenEmails) {
-				hasEnabledClient = true
-			}
-			continue
-		}
-		subReq.projectThroughFallbackMaster(inbound)
-		var baseEps []map[string]any
-		var hostsClosed bool
-		baseStream := inbound.StreamSettings
-		if !subReq.hostsFirst {
-			if baseEps, hostsClosed = subReq.hostEndpoints(inbound, "clash"); len(baseEps) > 0 {
-				injectExternalProxy(inbound, baseEps)
-			}
-		}
+		s.SubService.projectThroughFallbackMaster(inbound)
 		for _, client := range clients {
-			if client.Enable {
-				hasEnabledClient = true
-			}
 			seenEmails[client.Email] = struct{}{}
-			if hostsClosed {
-				hasBoundClosed = true
-				continue
-			}
-			if subReq.hostsFirst {
-				variants, closed := subReq.selectHostVariants(inbound, client, "clash")
-				hasBoundClosed = hasBoundClosed || closed
-				for _, variant := range variants {
-					render := func() []map[string]any {
-						return s.budgetedProxies(subReq, variant.inbound(subReq, inbound), client, host)
-					}
-					ordered = append(ordered, orderedSubEntry[func() []map[string]any]{variant.order, render})
-				}
-				continue
-			}
-			effective := inbound
-			if effectiveEps, bound := subReq.selectHostEndpoints(inbound, client, "clash", baseEps); bound {
-				if len(effectiveEps) == 0 {
-					hasBoundClosed = true
-					continue
-				}
-				clone := *inbound
-				clone.StreamSettings = baseStream
-				injectExternalProxy(&clone, effectiveEps)
-				effective = &clone
-			}
-			proxies = append(proxies, s.budgetedProxies(subReq, effective, client, host)...)
-		}
-	}
-	if subReq.hostsFirst {
-		for _, render := range orderedSubValues(ordered) {
-			proxies = append(proxies, render()...)
-		}
-	}
-	if err := subReq.validateWireguardDevice(); err != nil {
-		return "", "", err
-	}
-	for _, ext := range externalLinks {
-		if ext.Enable {
-			hasEnabledClient = true
-		}
-		// Count the client even when no proxy comes out of this link, so the
-		// quota header does not shrink because a node is unrepresentable in Clash.
-		seenEmails[ext.Email] = struct{}{}
-		if !ext.Active {
-			hasInactiveExternal = true
-			continue
-		}
-		for _, el := range expandEntry(ext) {
-			name := el.Name
-			if name == "" {
-				name = ext.Email
-			}
-			if proxy := s.clashProxyFromExternal(el.Link, name); proxy != nil {
-				proxies = append(proxies, proxy)
-			}
+			proxies = append(proxies, s.getProxies(inbound, client, host)...)
 		}
 	}
 
-	if len(proxies) == 0 && !hasInactiveExternal && !hasBoundClosed {
+	if len(proxies) == 0 {
 		return "", "", nil
 	}
-	if legacy {
-		proxies = legacyClashProxies(proxies)
-		if len(proxies) == 0 {
-			return "", "", errNoLegacyClashProxies
-		}
-	}
+
+	ensureUniqueProxyNames(proxies)
 
 	emails := make([]string, 0, len(seenEmails))
 	for e := range seenEmails {
 		emails = append(emails, e)
 	}
-	slices.Sort(emails)
-	traffic, _ := subReq.AggregateTrafficByEmails(emails)
-	traffic.Enable = hasEnabledClient
-	header := subReq.subscriptionUserinfo(traffic)
+	traffic, _ := s.SubService.AggregateTrafficByEmails(emails)
 
-	if mode, remark := subReq.resolveInfoNodeRemark(subId, emails, traffic, len(proxies) > 0); mode != infoNodeNone {
-		dummyProxy := (statusNode{remark: remark}).clashProxy()
-		if mode == infoNodeExpired || mode == infoNodeDepleted {
-			proxies = []map[string]any{dummyProxy}
-		} else {
-			proxies = append([]map[string]any{dummyProxy}, proxies...)
-		}
-	}
-
-	if len(proxies) == 0 {
-		return "", header, nil
-	}
-
-	config := newClashConfig(proxies, true)
-
-	// Custom Clash routing can inject Mihomo-only groups, rules, providers or a
-	// top-level proxies key — exactly what the legacy filter just removed.
-	if s.enableRouting && !legacy {
-		resolved, remoteDocument, remote, resolveErr := resolveClashRoutingSource(s.clashRules)
-		if resolveErr == nil && strings.TrimSpace(resolved) != "" {
-			if remote {
-				if err := mergeRemoteClashRules(config, remoteDocument, s.clashRemoteDNS); err != nil {
-					return "", "", err
-				}
-			} else if err := mergeClashRulesYAML(config, resolved); err != nil {
-				return "", "", err
-			}
-		}
-	}
-
-	finalYAML, err := marshalClashYAML(config)
-	if err != nil {
-		return "", "", err
-	}
-
-	return string(finalYAML), header, nil
-}
-
-func newClashConfig(proxies []map[string]any, allowDirect bool) map[string]any {
-	ensureUniqueProxyNames(proxies)
 	proxyNames := make([]string, 0, len(proxies)+1)
 	for _, proxy := range proxies {
-		if isDummyProxy(proxy) && len(proxies) > 1 {
-			continue
-		}
 		if name, ok := proxy["name"].(string); ok && name != "" {
 			proxyNames = append(proxyNames, name)
 		}
 	}
-	if allowDirect {
-		proxyNames = append(proxyNames, "DIRECT")
-	}
+	proxyNames = append(proxyNames, "DIRECT")
 
 	config := map[string]any{
 		"proxies": proxies,
@@ -230,114 +74,19 @@ func newClashConfig(proxies []map[string]any, allowDirect bool) map[string]any {
 		"rules": []string{"MATCH,PROXY"},
 	}
 
-	if !allowDirect {
-		config["mode"] = "rule"
-	}
-	return config
-}
-
-func legacyClashProxies(proxies []map[string]any) []map[string]any {
-	compatible := make([]map[string]any, 0, len(proxies))
-	for _, proxy := range proxies {
-		if filtered := legacyClashProxy(proxy); filtered != nil {
-			compatible = append(compatible, filtered)
+	if s.enableRouting {
+		if err := mergeClashRulesYAML(config, s.clashRules); err != nil {
+			return "", "", err
 		}
-	}
-	return compatible
-}
-
-func legacyClashProxy(proxy map[string]any) map[string]any {
-	proxyType, _ := proxy["type"].(string)
-	network, _ := proxy["network"].(string)
-	if _, reality := proxy["reality-opts"]; reality {
-		return nil
-	}
-	// Legacy Clash would treat Mihomo's HTTPUpgrade options as ordinary WebSocket.
-	if opts, ok := proxy["ws-opts"].(map[string]any); ok && opts["v2ray-http-upgrade"] == true {
-		return nil
 	}
 
-	var fields []string
-	var cipher string
-	switch proxyType {
-	case "vmess":
-		if !legacyClashNetwork(network) || !legacyVmessCipher(proxy["cipher"]) {
-			return nil
-		}
-		fields = []string{
-			"name", "type", "server", "port", "uuid", "alterId", "cipher", "udp",
-			"network", "tls", "skip-cert-verify", "servername", "grpc-opts", "ws-opts",
-		}
-	case "trojan":
-		tls, _ := proxy["tls"].(bool)
-		if !tls || !legacyClashNetwork(network) {
-			return nil
-		}
-		fields = []string{
-			"name", "type", "server", "port", "password", "alpn", "sni", "skip-cert-verify",
-			"udp", "network", "grpc-opts", "ws-opts",
-		}
-	case "ss":
-		tls, _ := proxy["tls"].(bool)
-		cipher = legacyShadowsocksCipher(proxy["cipher"])
-		if (network != "" && network != "tcp") || tls || cipher == "" {
-			return nil
-		}
-		// Legacy endpoints directly block obfs nodes.
-		if plugin, _ := proxy["plugin"].(string); plugin == "obfs" {
-			return nil
-		}
-		fields = []string{"name", "type", "server", "port", "password", "cipher", "udp", "plugin", "plugin-opts"}
-	default:
-		return nil
+	finalYAML, err := yaml.Marshal(config)
+	if err != nil {
+		return "", "", err
 	}
 
-	filtered := make(map[string]any, len(fields))
-	for _, field := range fields {
-		if value, exists := proxy[field]; exists {
-			filtered[field] = value
-		}
-	}
-	if proxyType == "ss" {
-		filtered["cipher"] = cipher
-	}
-	return filtered
-}
-
-func legacyClashNetwork(network string) bool {
-	switch network {
-	case "", "tcp", "ws", "grpc":
-		return true
-	default:
-		return false
-	}
-}
-
-func legacyVmessCipher(value any) bool {
-	cipher, _ := value.(string)
-	switch strings.ToLower(strings.TrimSpace(cipher)) {
-	case "auto", "aes-128-gcm", "chacha20-poly1305", "none":
-		return true
-	default:
-		return false
-	}
-}
-
-func legacyShadowsocksCipher(value any) string {
-	cipher, _ := value.(string)
-	cipher = strings.ToLower(strings.TrimSpace(cipher))
-	switch cipher {
-	case "chacha20-poly1305":
-		return "chacha20-ietf-poly1305"
-	case "aes-128-gcm", "aes-192-gcm", "aes-256-gcm",
-		"aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
-		"aes-128-ctr", "aes-192-ctr", "aes-256-ctr",
-		"rc4-md5", "chacha20-ietf", "xchacha20",
-		"chacha20-ietf-poly1305", "xchacha20-ietf-poly1305":
-		return cipher
-	default:
-		return ""
-	}
+	header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
+	return string(finalYAML), header, nil
 }
 
 // ensureUniqueProxyNames keeps every proxy "name" non-empty and unique:
@@ -363,20 +112,6 @@ func ensureUniqueProxyNames(proxies []map[string]any) {
 	}
 }
 
-func isDummyProxy(proxy map[string]any) bool {
-	typ, _ := proxy["type"].(string)
-	server, _ := proxy["server"].(string)
-	var port int
-	switch p := proxy["port"].(type) {
-	case int:
-		port = p
-	case float64:
-		port = int(p)
-	}
-	dummyAddress, dummyPort := (statusNode{}).endpoint()
-	return typ == "socks5" && server == dummyAddress && port == dummyPort
-}
-
 func fallbackProxyName(proxy map[string]any, idx int) string {
 	typ, _ := proxy["type"].(string)
 	server, _ := proxy["server"].(string)
@@ -386,20 +121,12 @@ func fallbackProxyName(proxy map[string]any, idx int) string {
 	return fmt.Sprintf("proxy-%d", idx+1)
 }
 
-func (s *SubClashService) getProxies(subReq *SubService, inbound *model.Inbound, client model.Client, host string) []map[string]any {
-	if inbound.Protocol == model.Shadowsocks {
-		// No supported Clash/Mihomo consumer imports Shadowsocks REALITY; reject
-		// ambiguous stored rows with the same one classification the JSON path uses.
-		state, err := service.ClassifyShadowsocksReality(inbound)
-		if err != nil || state != service.ShadowsocksRealityOrdinary {
-			return nil
-		}
-	}
+func (s *SubClashService) getProxies(inbound *model.Inbound, client model.Client, host string) []map[string]any {
 	stream := s.streamData(inbound.StreamSettings)
 	// For node-managed inbounds the Clash proxy "server" must be the
 	// node's address, not the request host. resolveInboundAddress handles
 	// the node→subscriber-host fallback chain.
-	defaultDest := subReq.resolveInboundAddress(inbound)
+	defaultDest := s.SubService.resolveInboundAddress(inbound)
 	if defaultDest == "" {
 		defaultDest = host
 	}
@@ -414,29 +141,16 @@ func (s *SubClashService) getProxies(subReq *SubService, inbound *model.Inbound,
 		}}
 	}
 	delete(stream, "externalProxy")
-	network, _ := stream["network"].(string)
 
 	proxies := make([]map[string]any, 0, len(externalProxies))
 	for _, ep := range externalProxies {
-		extPrxy, ok := ep.(map[string]any)
-		if !ok {
-			continue
-		}
-		// Expand the host's {{VAR}} remark template for this client (no-op for
-		// the synthetic/legacy entry) before it becomes the proxy name.
-		subReq.renderHostRemark(inbound, client, extPrxy, network)
+		extPrxy := ep.(map[string]any)
 		workingInbound := *inbound
-		// A Clash "server" is a bare host, not a URI authority, and the custom
-		// share address stores IPv6 literals bracketed.
-		dest, _ := extPrxy["dest"].(string)
-		workingInbound.Listen = strings.Trim(dest, "[]")
-		if port, ok := extPrxy["port"].(float64); ok {
-			workingInbound.Port = int(port)
-		}
+		workingInbound.Listen = extPrxy["dest"].(string)
+		workingInbound.Port = int(extPrxy["port"].(float64))
 		workingStream := cloneStreamForExternalProxy(stream)
 
-		forceTls, _ := extPrxy["forceTls"].(string)
-		switch forceTls {
+		switch extPrxy["forceTls"].(string) {
 		case "tls":
 			if workingStream["security"] != "tls" {
 				workingStream["security"] = "tls"
@@ -453,51 +167,32 @@ func (s *SubClashService) getProxies(subReq *SubService, inbound *model.Inbound,
 		if hasExternalProxy {
 			applyExternalProxyTLSToStream(extPrxy, workingStream, security)
 		}
-		applyHostStreamOverrides(extPrxy, workingStream)
 
-		proxy := s.buildProxy(subReq, &workingInbound, client, workingStream, extPrxy)
+		proxy := s.buildProxy(&workingInbound, client, workingStream, extPrxy["remark"].(string))
 		if len(proxy) > 0 {
-			// Host-only mihomo knob: ip-version is a top-level proxy field, set
-			// last so it cannot be clobbered. Absent for legacy externalProxy.
-			if v, _ := extPrxy["mihomoIpVersion"].(string); v != "" {
-				proxy["ip-version"] = v
-			}
-			// A pre-26.9.8 core accepts a plain X25519 hello, which some DPI lets
-			// through where it drops the two-segment ML-KEM one.
-			if hostX25519Only(extPrxy) {
-				if opts, ok := proxy["reality-opts"].(map[string]any); ok {
-					opts["support-x25519mlkem768"] = false
-				}
-			}
 			proxies = append(proxies, proxy)
 		}
 	}
 	return proxies
 }
 
-func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound, client model.Client, stream map[string]any, ep map[string]any) map[string]any {
+func (s *SubClashService) buildProxy(inbound *model.Inbound, client model.Client, stream map[string]any, extraRemark string) map[string]any {
 	// Hysteria has its own transport + TLS model, applyTransport /
 	// applySecurity don't fit.
 	if inbound.Protocol == model.Hysteria {
-		return s.buildHysteriaProxy(subReq, inbound, client, ep)
+		return s.buildHysteriaProxy(inbound, client, extraRemark)
 	}
-	if inbound.Protocol == model.WireGuard {
-		return s.buildWireguardProxy(subReq, inbound, client, ep)
-	}
-	if inbound.Protocol == model.TUIC {
-		return s.buildTuicProxy(subReq, inbound, client, ep)
-	}
-	if inbound.Protocol == model.AmneziaWG {
-		return s.buildAmneziaWGProxy(subReq, inbound, client, ep)
-	}
-
-	network, _ := stream["network"].(string)
 
 	proxy := map[string]any{
-		"name":   subReq.endpointRemark(inbound, client.Email, ep, network),
+		"name":   s.SubService.genRemark(inbound, client.Email, extraRemark),
 		"server": inbound.Listen,
 		"port":   inbound.Port,
 		"udp":    true,
+	}
+
+	network, _ := stream["network"].(string)
+	if !s.applyTransport(proxy, network, stream) {
+		return nil
 	}
 
 	switch inbound.Protocol {
@@ -505,15 +200,19 @@ func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound,
 		proxy["type"] = "vmess"
 		proxy["uuid"] = client.ID
 		proxy["alterId"] = 0
-		proxy["cipher"] = normalizeVmessSecurity(client.Security)
+		cipher := client.Security
+		if cipher == "" {
+			cipher = "auto"
+		}
+		proxy["cipher"] = cipher
 	case model.VLESS:
 		proxy["type"] = "vless"
-		proxy["uuid"] = applyVlessRoute(client.ID, hostVlessRoute(ep))
-		inboundSettings := subReq.linkSettings(inbound)
-		streamSecurity, _ := stream["security"].(string)
-		if client.Flow != "" && !inbound.DisableFlow && vlessFlowAllowed(network, streamSecurity, inboundSettings) {
+		proxy["uuid"] = client.ID
+		if client.Flow != "" && network == "tcp" {
 			proxy["flow"] = client.Flow
 		}
+		var inboundSettings map[string]any
+		json.Unmarshal([]byte(inbound.Settings), &inboundSettings)
 		if encryption, ok := inboundSettings["encryption"].(string); ok {
 			encryption = strings.TrimSpace(encryption)
 			if encryption != "" && encryption != "none" {
@@ -526,7 +225,8 @@ func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound,
 	case model.Shadowsocks:
 		proxy["type"] = "ss"
 		proxy["password"] = client.Password
-		inboundSettings := subReq.linkSettings(inbound)
+		var inboundSettings map[string]any
+		json.Unmarshal([]byte(inbound.Settings), &inboundSettings)
 		method, _ := inboundSettings["method"].(string)
 		if method == "" {
 			return nil
@@ -541,10 +241,6 @@ func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound,
 		return nil
 	}
 
-	if !s.applyTransport(proxy, network, stream) {
-		return nil
-	}
-
 	security, _ := stream["security"].(string)
 	if !s.applySecurity(proxy, security, stream) {
 		return nil
@@ -553,10 +249,14 @@ func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound,
 	return proxy
 }
 
-// buildHysteriaProxy reads the raw stream because streamData prunes
-// TLS pins and finalmask settings needed by Hysteria clients.
-func (s *SubClashService) buildHysteriaProxy(subReq *SubService, inbound *model.Inbound, client model.Client, ep map[string]any) map[string]any {
-	inboundSettings := subReq.linkSettings(inbound)
+// buildHysteriaProxy produces a mihomo-compatible Clash entry for a
+// Hysteria (v1) or Hysteria2 inbound. It reads `inbound.StreamSettings`
+// directly instead of going through streamData/tlsData, because those
+// helpers prune fields (like `allowInsecure` / the salamander obfs
+// block) that the hysteria proxy wants preserved.
+func (s *SubClashService) buildHysteriaProxy(inbound *model.Inbound, client model.Client, extraRemark string) map[string]any {
+	var inboundSettings map[string]any
+	_ = json.Unmarshal([]byte(inbound.Settings), &inboundSettings)
 
 	proxyType := "hysteria2"
 	authKey := "password"
@@ -566,7 +266,7 @@ func (s *SubClashService) buildHysteriaProxy(subReq *SubService, inbound *model.
 	}
 
 	proxy := map[string]any{
-		"name":   subReq.endpointRemark(inbound, client.Email, ep, "quic"),
+		"name":   s.SubService.genRemark(inbound, client.Email, extraRemark),
 		"type":   proxyType,
 		"server": inbound.Listen,
 		"port":   inbound.Port,
@@ -577,645 +277,79 @@ func (s *SubClashService) buildHysteriaProxy(subReq *SubService, inbound *model.
 	var rawStream map[string]any
 	_ = json.Unmarshal([]byte(inbound.StreamSettings), &rawStream)
 
-	tlsSettings, _ := rawStream["tlsSettings"].(map[string]any)
-	clientTLS, _ := tlsSettings["settings"].(map[string]any)
-	applyHysteriaTLS(proxy, tlsSettings, clientTLS)
-	if insecure, ok := ep["allowInsecure"].(bool); ok && insecure {
-		proxy["skip-cert-verify"] = true
-	}
-	if certFingerprint := mihomoCertFingerprint(ep["pinnedPeerCertSha256"]); certFingerprint != "" {
-		proxy["fingerprint"] = certFingerprint
-	}
-
-	applyHysteriaFinalMask(proxy, rawStream)
-
-	return proxy
-}
-
-func applyHysteriaTLS(proxy, tlsSettings, clientTLS map[string]any) {
-	if sni, _ := tlsSettings["serverName"].(string); sni != "" {
-		proxy["sni"] = sni
-	}
-	if alpn := clashStringList(tlsSettings["alpn"]); len(alpn) > 0 {
-		proxy["alpn"] = alpn
-	}
-	if insecure, _ := clientTLS["allowInsecure"].(bool); insecure {
-		proxy["skip-cert-verify"] = true
-	}
-	if fp, _ := clientTLS["fingerprint"].(string); fp != "" {
-		proxy["client-fingerprint"] = fp
-	}
-	if certFingerprint := mihomoCertFingerprint(clientTLS["pinnedPeerCertSha256"]); certFingerprint != "" {
-		proxy["fingerprint"] = certFingerprint
-	}
-}
-
-func applyHysteriaFinalMask(proxy, stream map[string]any) {
-	finalmask, _ := stream["finalmask"].(map[string]any)
-	udpMasks, _ := finalmask["udp"].([]any)
-	for _, m := range udpMasks {
-		mask, _ := m.(map[string]any)
-		if mask == nil || mask["type"] != "salamander" {
-			continue
+	// TLS details — hysteria always uses TLS.
+	if tlsSettings, ok := rawStream["tlsSettings"].(map[string]any); ok {
+		if serverName, ok := tlsSettings["serverName"].(string); ok && serverName != "" {
+			proxy["sni"] = serverName
 		}
-		settings, _ := mask["settings"].(map[string]any)
-		if pw, ok := settings["password"].(string); ok && pw != "" {
-			proxy["obfs"] = "salamander"
-			proxy["obfs-password"] = pw
-			packetSize, _ := settings["packetSize"].(string)
-			if gecko := parseHysteriaPacketSize(packetSize); gecko != "" {
-				minStr, maxStr := splitHysteriaPacketSize(gecko)
-				proxy["obfs"] = "gecko"
-				proxy["obfs-min-packet-size"], _ = strconv.Atoi(minStr)
-				proxy["obfs-max-packet-size"], _ = strconv.Atoi(maxStr)
+		if alpnList, ok := tlsSettings["alpn"].([]any); ok && len(alpnList) > 0 {
+			out := make([]string, 0, len(alpnList))
+			for _, a := range alpnList {
+				if s, ok := a.(string); ok && s != "" {
+					out = append(out, s)
+				}
 			}
-			break
+			if len(out) > 0 {
+				proxy["alpn"] = out
+			}
+		}
+		if inner, ok := tlsSettings["settings"].(map[string]any); ok {
+			if insecure, ok := inner["allowInsecure"].(bool); ok && insecure {
+				proxy["skip-cert-verify"] = true
+			}
+			if fp, ok := inner["fingerprint"].(string); ok && fp != "" {
+				proxy["client-fingerprint"] = fp
+			}
 		}
 	}
-	if hopPorts := hysteriaHopPorts(stream); hopPorts != "" {
+
+	// Salamander obfs (Hysteria2). Read the same finalmask.udp[salamander]
+	// block the subscription link generator uses.
+	if finalmask, ok := rawStream["finalmask"].(map[string]any); ok {
+		if udpMasks, ok := finalmask["udp"].([]any); ok {
+			for _, m := range udpMasks {
+				mask, _ := m.(map[string]any)
+				if mask == nil || mask["type"] != "salamander" {
+					continue
+				}
+				settings, _ := mask["settings"].(map[string]any)
+				if pw, ok := settings["password"].(string); ok && pw != "" {
+					proxy["obfs"] = "salamander"
+					proxy["obfs-password"] = pw
+					break
+				}
+			}
+		}
+	}
+
+	// UDP port hopping. mihomo reads the range from a dedicated `ports`
+	// field (the base `port` stays as the redirect target).
+	if hopPorts := hysteriaHopPorts(rawStream); hopPorts != "" {
 		proxy["ports"] = hopPorts
 	}
-}
-
-// Mihomo supports only one certificate fingerprint, so mihomoCertFingerprint
-// converts the first valid SHA-256 pin to its colon-separated TLS form.
-func mihomoCertFingerprint(value any) string {
-	var pins []string
-	switch typed := value.(type) {
-	case []any:
-		for _, item := range typed {
-			if pin, ok := item.(string); ok {
-				pins = append(pins, pin)
-			}
-		}
-	case []string:
-		pins = typed
-	case string:
-		pins = strings.Split(typed, ",")
-	}
-
-	for _, pin := range pins {
-		normalized := hysteriaPinHex(pin)
-		if len(normalized) != 64 {
-			continue
-		}
-		if _, err := hex.DecodeString(normalized); err != nil {
-			continue
-		}
-		normalized = strings.ToUpper(normalized)
-		var out strings.Builder
-		out.Grow(95)
-		for i := 0; i < len(normalized); i += 2 {
-			if i > 0 {
-				out.WriteByte(':')
-			}
-			out.WriteString(normalized[i : i+2])
-		}
-		return out.String()
-	}
-	return ""
-}
-
-// buildWireguardProxy produces a mihomo-compatible Clash entry for a native
-// WireGuard inbound, mirroring genWireguardLink: the peer public key is derived
-// from the inbound secretKey, while the private key, tunnel address, and
-// pre-shared key come from the client. Returns nil when the client has no key.
-func (s *SubClashService) buildWireguardProxy(subReq *SubService, inbound *model.Inbound, client model.Client, ep map[string]any) map[string]any {
-	if client.PrivateKey == "" {
-		return nil
-	}
-
-	inboundSettings := subReq.linkSettings(inbound)
-	secretKey, _ := inboundSettings["secretKey"].(string)
-
-	proxy := map[string]any{
-		"name":        subReq.endpointRemark(inbound, client.Email, ep, ""),
-		"type":        "wireguard",
-		"server":      inbound.Listen,
-		"port":        inbound.Port,
-		"udp":         true,
-		"private-key": client.PrivateKey,
-	}
-	if secretKey != "" {
-		if pub, err := wgutil.PublicKeyFromPrivate(secretKey); err == nil {
-			proxy["public-key"] = pub
-		}
-	}
-	if client.PreSharedKey != "" {
-		proxy["pre-shared-key"] = client.PreSharedKey
-	}
-	if ka, ok := keepAliveForScalarExport(client); ok {
-		proxy["persistent-keepalive"] = ka
-	}
-	for _, addr := range client.AllowedIPs {
-		ip := stripCIDR(addr)
-		if ip == "" {
-			continue
-		}
-		if strings.Contains(ip, ":") {
-			proxy["ipv6"] = ip
-		} else {
-			proxy["ip"] = ip
-		}
-	}
-	if mtu, ok := inboundSettings["mtu"].(float64); ok && mtu > 0 {
-		proxy["mtu"] = int(mtu)
-	}
-	if dns, _ := inboundSettings["dns"].(string); dns != "" {
-		servers := make([]string, 0)
-		for server := range strings.SplitSeq(dns, ",") {
-			if server = strings.TrimSpace(server); server != "" {
-				servers = append(servers, server)
-			}
-		}
-		if len(servers) > 0 {
-			proxy["dns"] = servers
-			// mihomo ignores dns without this flag, but aborts the whole config on
-			// a value its dns.ParseNameServer rejects, so only bare IPs opt in.
-			if allBareIPs(servers) {
-				proxy["remote-dns-resolve"] = true
-			}
-		}
-	}
 
 	return proxy
-}
-
-func (s *SubClashService) buildTuicProxy(subReq *SubService, inbound *model.Inbound, client model.Client, ep map[string]any) map[string]any {
-	inst := subReq.tuicInstanceForLink(inbound)
-	if inst == nil {
-		return nil
-	}
-	uuid := client.ID
-	password := client.Password
-	if c := inst.byEmail[client.Email]; c != nil {
-		if uuid == "" {
-			uuid = c.UUID
-		}
-		if password == "" {
-			password = c.Password
-		}
-	}
-	if uuid == "" || password == "" {
-		return nil
-	}
-	server := inbound.Listen
-	if server == "" || server == "0.0.0.0" || server == "::" {
-		server = subReq.resolveInboundAddress(inbound)
-	}
-	proxy := map[string]any{
-		"name":                  subReq.endpointRemark(inbound, client.Email, ep, "tuic"),
-		"type":                  "tuic",
-		"server":                server,
-		"port":                  inbound.Port,
-		"uuid":                  uuid,
-		"password":              password,
-		"congestion-controller": inst.CongestionControl,
-		"udp-relay-mode":        inst.UDPRelayMode,
-		"reduce-rtt":            inst.ZeroRTTHandshake,
-	}
-	if len(inst.ALPN) > 0 {
-		proxy["alpn"] = inst.ALPN
-	}
-	if inst.SNI != "" {
-		proxy["sni"] = inst.SNI
-	}
-	if sni, ok := externalProxySNI(ep); ok {
-		proxy["sni"] = sni
-	}
-	if alpn, ok := externalProxyALPN(ep["alpn"]); ok {
-		proxy["alpn"] = strings.Split(alpn, ",")
-	}
-	if ai, ok := ep["allowInsecure"].(bool); ok && ai {
-		proxy["skip-cert-verify"] = true
-	}
-	return proxy
-}
-
-// amneziaWGClientAddresses prefers this inbound's own settings entry over the
-// shared clients.wg_allowed_ips column, which for an identity attached to both
-// a wireguard and an amneziawg inbound holds the other one's address.
-func amneziaWGClientAddresses(subReq *SubService, inbound *model.Inbound, client model.Client) []string {
-	if own, ok := subReq.clientForLink(inbound, client.Email); ok && len(own.AllowedIPs) > 0 {
-		return own.AllowedIPs
-	}
-	return client.AllowedIPs
-}
-
-// allBareIPs reports whether every entry is a plain IP address — no port,
-// scheme, and no zone, which mihomo brackets into a udp:// URL it then rejects.
-func allBareIPs(servers []string) bool {
-	for _, s := range servers {
-		addr, err := netip.ParseAddr(s)
-		if err != nil || addr.Zone() != "" {
-			return false
-		}
-	}
-	return true
-}
-
-// buildAmneziaWGProxy emits a mihomo Clash entry for an AmneziaWG inbound:
-// type stays "wireguard", the obfuscation rides in amnezia-wg-option.
-func (s *SubClashService) buildAmneziaWGProxy(subReq *SubService, inbound *model.Inbound, client model.Client, ep map[string]any) map[string]any {
-	if client.PrivateKey == "" {
-		return nil
-	}
-
-	server := subReq.amneziaWGServerForLink(inbound)
-	if server == nil {
-		return nil
-	}
-
-	proxy := map[string]any{
-		"name":        subReq.endpointRemark(inbound, client.Email, ep, ""),
-		"type":        "wireguard",
-		"server":      inbound.Listen,
-		"port":        inbound.Port,
-		"udp":         true,
-		"private-key": client.PrivateKey,
-	}
-
-	if server.PublicKey != "" {
-		proxy["public-key"] = server.PublicKey
-	}
-	if client.PreSharedKey != "" {
-		proxy["pre-shared-key"] = client.PreSharedKey
-	}
-	if ka, ok := keepAliveForScalarExport(client); ok {
-		proxy["persistent-keepalive"] = ka
-	}
-
-	for _, addr := range amneziaWGClientAddresses(subReq, inbound, client) {
-		ip := stripCIDR(addr)
-		if ip == "" {
-			continue
-		}
-		if strings.Contains(ip, ":") {
-			proxy["ipv6"] = ip
-		} else {
-			proxy["ip"] = ip
-		}
-	}
-
-	// Always emitted: mihomo's own 1408 default sits above the interface
-	// amneziawgnet actually runs once s4 passes 12, so the tunnel fragments.
-	proxy["mtu"] = amneziawg.EffectiveMTU(server.MTU, server.S4)
-
-	var dns []string
-	if server.PrimaryDNS != "" {
-		dns = append(dns, server.PrimaryDNS)
-	}
-	if server.SecondaryDNS != "" {
-		dns = append(dns, server.SecondaryDNS)
-	}
-	if len(dns) > 0 {
-		proxy["dns"] = dns
-		// mihomo ignores dns without this flag, but aborts the whole config on
-		// a value its dns.ParseNameServer rejects, so only bare IPs opt in.
-		if allBareIPs(dns) {
-			proxy["remote-dns-resolve"] = true
-		}
-	}
-
-	awg := map[string]any{}
-	if server.Jc != 0 {
-		awg["jc"] = server.Jc
-	}
-	if server.Jmin != 0 {
-		awg["jmin"] = server.Jmin
-	}
-	if server.Jmax != 0 {
-		awg["jmax"] = server.Jmax
-	}
-	if server.S1 != 0 {
-		awg["s1"] = server.S1
-	}
-	if server.S2 != 0 {
-		awg["s2"] = server.S2
-	}
-	if server.S3 != 0 {
-		awg["s3"] = server.S3
-	}
-	if server.S4 != 0 {
-		awg["s4"] = server.S4
-	}
-	if server.H1 != "" {
-		awg["h1"] = server.H1
-	}
-	if server.H2 != "" {
-		awg["h2"] = server.H2
-	}
-	if server.H3 != "" {
-		awg["h3"] = server.H3
-	}
-	if server.H4 != "" {
-		awg["h4"] = server.H4
-	}
-	for i, v := range []string{server.I1, server.I2, server.I3, server.I4, server.I5} {
-		if v != "" {
-			awg[fmt.Sprintf("i%d", i+1)] = v
-		}
-	}
-
-	needsV3 := false
-	if server.HeaderProtectionKey != "" {
-		awg["header-protection-key"] = server.HeaderProtectionKey
-		needsV3 = true
-	}
-	if server.ContentPaddingAddition != "" {
-		awg["content-padding-addition"] = server.ContentPaddingAddition
-		needsV3 = true
-	}
-	if server.RekeyAfterTime != "" {
-		awg["rekey-after-time"] = server.RekeyAfterTime
-		needsV3 = true
-	}
-	if server.RekeyTimeout != "" {
-		awg["rekey-timeout"] = server.RekeyTimeout
-		needsV3 = true
-	}
-	if server.RejectAfterTime != "" {
-		awg["reject-after-time"] = server.RejectAfterTime
-		needsV3 = true
-	}
-	if server.KeepaliveTimeout != "" {
-		awg["keepalive-timeout"] = server.KeepaliveTimeout
-		needsV3 = true
-	}
-	if server.MaxHandshakeAttempts != "" {
-		awg["max-handshake-attempts"] = server.MaxHandshakeAttempts
-		needsV3 = true
-	}
-	if server.RandomTrailers {
-		awg["random-trailers"] = true
-		needsV3 = true
-	}
-	if server.DisableCookies {
-		awg["disable-cookies"] = true
-		needsV3 = true
-	}
-	if needsV3 {
-		awg["version"] = 3
-	}
-
-	if len(awg) > 0 {
-		proxy["amnezia-wg-option"] = awg
-	}
-
-	return proxy
-}
-
-// buildXhttpClashOpts converts xhttpSettings from 3x-ui's camelCase JSON
-// storage into the kebab-case map that Mihomo expects under xhttp-opts.
-//
-// Only client-relevant fields are included (allowlist approach).
-// Server-only fields (noSSEHeader, scMaxBufferedPosts, scStreamUpServerSecs,
-// serverMaxHeaderBytes) are automatically excluded because they are not in
-// the mapping. This is intentional — when Mihomo adds new fields, the mapping
-// must be updated explicitly rather than leaking unverified fields to clients.
-//
-// Returns nil if no non-trivial fields are present.
-func buildXhttpClashOpts(xhttp map[string]any) map[string]any {
-	opts := xhttpClashRequestOpts(xhttp)
-	if down, ok := xhttp["downloadSettings"].(map[string]any); ok {
-		if opts == nil {
-			opts = map[string]any{}
-		}
-		opts["download-settings"] = xhttpClashDownload(down)
-	}
-	return opts
-}
-
-func xhttpClashDownload(down map[string]any) map[string]any {
-	port := down["port"]
-	// JSON decodes the port as float64, which the YAML encoder writes as 9443.0.
-	if n, ok := port.(float64); ok && n == float64(int(n)) {
-		port = int(n)
-	}
-	// Mihomo inherits omitted download values from the upload. Xray builds
-	// an independent stream, including certificate verification and REALITY.
-	ds := map[string]any{
-		"server": down["address"], "port": port,
-		"reality-opts": map[string]any{"public-key": ""}, "skip-cert-verify": false,
-		"fingerprint": "", "servername": "", "client-fingerprint": "", "alpn": []string{},
-		"path": "/", "host": "", "headers": map[string]any{}, "reuse-settings": map[string]any{},
-	}
-	nested := maps.Clone(down)
-	model.NormalizeXhttpExtra(nested)
-	xh, _ := nested["xhttpSettings"].(map[string]any)
-	request := xhttpClashRequestOpts(xh)
-	for _, k := range []string{"path", "host", "headers", "reuse-settings"} {
-		if v, ok := request[k]; ok {
-			ds[k] = v
-		}
-	}
-	security, _ := down["security"].(string)
-	security = strings.ToLower(security)
-	ds["tls"] = security == "tls" || security == "reality"
-	sec, _ := down[security+"Settings"].(map[string]any)
-	for src, dst := range map[string]string{"serverName": "servername", "fingerprint": "client-fingerprint"} {
-		if v, ok := sec[src].(string); ok {
-			ds[dst] = v
-		}
-	}
-	if security == "tls" {
-		if v, ok := sec["allowInsecure"].(bool); ok {
-			ds["skip-cert-verify"] = v
-		}
-		ds["fingerprint"] = mihomoCertFingerprint(sec["pinnedPeerCertSha256"])
-		if alpn := clashStringList(sec["alpn"]); len(alpn) > 0 {
-			ds["alpn"] = alpn
-		}
-	}
-	if security == "reality" {
-		if ds["client-fingerprint"] == "" {
-			ds["client-fingerprint"] = "chrome"
-		}
-		key, _ := sec["password"].(string)
-		if key == "" {
-			key, _ = sec["publicKey"].(string)
-		}
-		sid, _ := sec["shortId"].(string)
-		ds["reality-opts"] = map[string]any{"public-key": key, "short-id": sid, "support-x25519mlkem768": true}
-	}
-	return ds
-}
-
-func xhttpClashRequestOpts(xhttp map[string]any) map[string]any {
-	if xhttp == nil {
-		return nil
-	}
-	opts := map[string]any{}
-
-	// Direct fields: path, mode
-	if v, ok := xhttp["path"].(string); ok && v != "" {
-		opts["path"] = v
-	}
-	if v, ok := xhttp["mode"].(string); ok && v != "" {
-		opts["mode"] = v
-	}
-
-	// Host: explicit host field wins, then fall back to headers.Host
-	host := ""
-	if v, ok := xhttp["host"].(string); ok && v != "" {
-		host = v
-	} else if headers, ok := xhttp["headers"].(map[string]any); ok {
-		host = searchHost(headers)
-	}
-	if host != "" {
-		opts["host"] = host
-	}
-
-	type xhttpStringField struct{ src, dst, skipValue string }
-
-	stringFields := []xhttpStringField{
-		{"xPaddingBytes", "x-padding-bytes", ""},
-		{"uplinkHTTPMethod", "uplink-http-method", ""},
-		{"sessionIDPlacement", "session-placement", ""},
-		{"sessionIDKey", "session-key", ""},
-		{"sessionIDTable", "session-table", ""},
-		{"sessionIDLength", "session-length", ""},
-		{"seqPlacement", "seq-placement", ""},
-		{"seqKey", "seq-key", ""},
-		{"uplinkDataPlacement", "uplink-data-placement", ""},
-		{"uplinkDataKey", "uplink-data-key", ""},
-		{"scMaxEachPostBytes", "sc-max-each-post-bytes", "1000000"},
-		{"scMinPostsIntervalMs", "sc-min-posts-interval-ms", "30"},
-	}
-
-	for _, f := range stringFields {
-		if v, ok := xhttp[f.src].(string); ok && v != "" && (f.skipValue == "" || v != f.skipValue) {
-			opts[f.dst] = v
-		}
-	}
-
-	// Legacy inbounds (pre xray-core #6258) stored sessionPlacement/sessionKey.
-	// Fall back to them so not-yet-resaved configs still map. Mirrors the
-	// frontend migration.
-	for _, f := range []xhttpStringField{
-		{"sessionPlacement", "session-placement", ""},
-		{"sessionKey", "session-key", ""},
-	} {
-		if _, exists := opts[f.dst]; exists {
-			continue
-		}
-		if v, ok := xhttp[f.src].(string); ok && v != "" {
-			opts[f.dst] = v
-		}
-	}
-
-	// Bool fields (truthy only)
-	if v, ok := xhttp["noGRPCHeader"].(bool); ok && v {
-		opts["no-grpc-header"] = true
-	}
-	if v, ok := xhttp["xPaddingObfsMode"].(bool); ok && v {
-		opts["x-padding-obfs-mode"] = true
-		// Padding obfs gated fields
-		for _, field := range []struct{ src, dst string }{
-			{"xPaddingKey", "x-padding-key"},
-			{"xPaddingHeader", "x-padding-header"},
-			{"xPaddingPlacement", "x-padding-placement"},
-			{"xPaddingMethod", "x-padding-method"},
-		} {
-			if v, ok := xhttp[field.src].(string); ok && v != "" {
-				opts[field.dst] = v
-			}
-		}
-	}
-
-	// Non-zero value fields
-	if v, ok := nonZeroShareValue(xhttp["uplinkChunkSize"]); ok {
-		opts["uplink-chunk-size"] = v
-	}
-
-	// Nested object: xmux → reuse-settings
-	if xmux, ok := xhttp["xmux"].(map[string]any); ok && len(xmux) > 0 {
-		reuse := map[string]any{}
-		for _, f := range []struct{ src, dst string }{
-			{"maxConcurrency", "max-concurrency"},
-			{"maxConnections", "max-connections"},
-			{"cMaxReuseTimes", "c-max-reuse-times"},
-			{"hMaxRequestTimes", "h-max-request-times"},
-			{"hMaxReusableSecs", "h-max-reusable-secs"},
-		} {
-			v, ok := nonZeroShareValue(xmux[f.src])
-			if !ok {
-				continue
-			}
-			if n, isFloat := v.(float64); isFloat {
-				// JSON numbers decode as float64, and %v would render 1000000 as "1e+06".
-				reuse[f.dst] = strconv.FormatFloat(n, 'f', -1, 64)
-			} else {
-				reuse[f.dst] = fmt.Sprint(v)
-			}
-		}
-		if v, ok := nonZeroShareValue(xmux["hKeepAlivePeriod"]); ok {
-			reuse["h-keep-alive-period"] = v
-		}
-		if len(reuse) > 0 {
-			opts["reuse-settings"] = reuse
-		}
-	}
-
-	// Headers (drop Host key)
-	if rawHeaders, ok := xhttp["headers"].(map[string]any); ok && len(rawHeaders) > 0 {
-		out := map[string]any{}
-		for k, v := range rawHeaders {
-			if strings.EqualFold(k, "host") {
-				continue
-			}
-			out[k] = v
-		}
-		if len(out) > 0 {
-			opts["headers"] = out
-		}
-	}
-
-	if len(opts) == 0 {
-		return nil
-	}
-	return opts
 }
 
 func (s *SubClashService) applyTransport(proxy map[string]any, network string, stream map[string]any) bool {
-	if network == "" || common.IsTCPTransport(network) {
+	switch network {
+	case "", "tcp":
 		proxy["network"] = "tcp"
-		tcp, _ := stream["rawSettings"].(map[string]any)
-		if tcp == nil {
-			tcp, _ = stream["tcpSettings"].(map[string]any)
-		}
+		tcp, _ := stream["tcpSettings"].(map[string]any)
 		if tcp != nil {
 			header, _ := tcp["header"].(map[string]any)
 			if header != nil {
 				typeStr, _ := header["type"].(string)
 				if typeStr != "" && typeStr != "none" {
-					// Mihomo's simple-obfs always sends GET /, and xray-core rejects a request whose
-					// path is not one of the header's paths, so only a "/" header maps to obfs.
-					if proxy["type"] == "ss" && typeStr == "http" && tcpHeaderAcceptsRootPath(header) {
-						proxy["plugin"] = "obfs"
-						opts := map[string]any{
-							"mode": "http",
-						}
-						if host := extractTCPHeaderHost(header); host != "" {
-							opts["host"] = host
-						}
-						proxy["plugin-opts"] = opts
-						return true
-					}
 					return false
 				}
 			}
 		}
 		return true
-	}
-	switch network {
-	case "ws", "httpupgrade":
+	case "ws":
 		proxy["network"] = "ws"
-		ws, _ := stream[network+"Settings"].(map[string]any)
+		ws, _ := stream["wsSettings"].(map[string]any)
 		wsOpts := map[string]any{}
-		if network == "httpupgrade" {
-			wsOpts["v2ray-http-upgrade"] = true
-		}
 		if ws != nil {
 			if path, ok := ws["path"].(string); ok && path != "" {
 				wsOpts["path"] = path
@@ -1247,71 +381,56 @@ func (s *SubClashService) applyTransport(proxy map[string]any, network string, s
 			proxy["grpc-opts"] = grpcOpts
 		}
 		return true
+	case "httpupgrade":
+		proxy["network"] = "httpupgrade"
+		hu, _ := stream["httpupgradeSettings"].(map[string]any)
+		opts := map[string]any{}
+		if hu != nil {
+			if path, ok := hu["path"].(string); ok && path != "" {
+				opts["path"] = path
+			}
+			host := ""
+			if v, ok := hu["host"].(string); ok && v != "" {
+				host = v
+			} else if headers, ok := hu["headers"].(map[string]any); ok {
+				host = searchHost(headers)
+			}
+			if host != "" {
+				opts["headers"] = map[string]any{"Host": host}
+			}
+		}
+		if len(opts) > 0 {
+			proxy["http-upgrade-opts"] = opts
+		}
+		return true
 	case "xhttp":
 		proxy["network"] = "xhttp"
 		xhttp, _ := stream["xhttpSettings"].(map[string]any)
-		opts := buildXhttpClashOpts(xhttp)
-		if opts != nil {
+		opts := map[string]any{}
+		if xhttp != nil {
+			if path, ok := xhttp["path"].(string); ok && path != "" {
+				opts["path"] = path
+			}
+			host := ""
+			if v, ok := xhttp["host"].(string); ok && v != "" {
+				host = v
+			} else if headers, ok := xhttp["headers"].(map[string]any); ok {
+				host = searchHost(headers)
+			}
+			if host != "" {
+				opts["host"] = host
+			}
+			if mode, ok := xhttp["mode"].(string); ok && mode != "" {
+				opts["mode"] = mode
+			}
+		}
+		if len(opts) > 0 {
 			proxy["xhttp-opts"] = opts
 		}
 		return true
 	default:
 		return false
 	}
-}
-
-// tcpHeaderAcceptsRootPath reports whether the HTTP header accepts "/", which xray-core uses only for
-// an empty path list; a listed "" stays an exact path, as do the entries of a comma-separated string.
-func tcpHeaderAcceptsRootPath(header map[string]any) bool {
-	request, _ := header["request"].(map[string]any)
-	var paths []string
-	switch p := request["path"].(type) {
-	case nil:
-		return true
-	case []string:
-		paths = p
-	case []any:
-		for _, item := range p {
-			s, ok := item.(string)
-			if !ok {
-				return false
-			}
-			paths = append(paths, s)
-		}
-	case string:
-		paths = strings.Split(p, ",")
-	default:
-		return false
-	}
-	return len(paths) == 0 || slices.Contains(paths, "/")
-}
-
-func extractTCPHeaderHost(header map[string]any) string {
-	request, _ := header["request"].(map[string]any)
-	reqHeaders, _ := request["headers"].(map[string]any)
-	return findHostInHeaders(reqHeaders)
-}
-
-func findHostInHeaders(headers map[string]any) string {
-	for k, v := range headers {
-		if strings.EqualFold(k, "host") {
-			switch val := v.(type) {
-			case string:
-				return strings.TrimSpace(val)
-			case []string:
-				if len(val) > 0 {
-					return strings.TrimSpace(val[0])
-				}
-			case []any:
-				if len(val) > 0 {
-					if h, ok := val[0].(string); ok {
-						return strings.TrimSpace(h)
-					}
-				}
-			}
-		}
-	}
-	return ""
 }
 
 func (s *SubClashService) applySecurity(proxy map[string]any, security string, stream map[string]any) bool {
@@ -1344,20 +463,9 @@ func (s *SubClashService) applySecurity(proxy map[string]any, security string, s
 					proxy["alpn"] = out
 				}
 			}
-			if inner, ok := tlsSettings["settings"].(map[string]any); ok {
-				if insecure, ok := inner["allowInsecure"].(bool); ok && insecure {
-					proxy["skip-cert-verify"] = true
-				}
-			}
-			if pins, ok := tlsSettings["pin-sha256"].([]any); ok && len(pins) > 0 {
-				proxy["pin-sha256"] = pins
-			}
 		}
 		return true
 	case "reality":
-		if proxy["type"] == "ss" {
-			return false
-		}
 		proxy["tls"] = true
 		realitySettings, _ := stream["realitySettings"].(map[string]any)
 		if realitySettings == nil {
@@ -1374,11 +482,8 @@ func (s *SubClashService) applySecurity(proxy map[string]any, security string, s
 			realityOpts["short-id"] = shortID
 		}
 		if len(realityOpts) > 0 {
-			// Xray 26.9.8+ rejects REALITY handshakes without an ML-KEM key share.
-			realityOpts["support-x25519mlkem768"] = true
 			proxy["reality-opts"] = realityOpts
 		}
-		proxy["client-fingerprint"] = "chrome"
 		if fingerprint, ok := realitySettings["fingerprint"].(string); ok && fingerprint != "" {
 			proxy["client-fingerprint"] = fingerprint
 		}
@@ -1389,7 +494,8 @@ func (s *SubClashService) applySecurity(proxy map[string]any, security string, s
 }
 
 func (s *SubClashService) streamData(stream string) map[string]any {
-	streamSettings := unmarshalStreamSettings(stream)
+	var streamSettings map[string]any
+	json.Unmarshal([]byte(stream), &streamSettings)
 	security, _ := streamSettings["security"].(string)
 	switch security {
 	case "tls":
@@ -1476,271 +582,6 @@ func mergeClashRulesYAML(base map[string]any, raw string) error {
 	}
 
 	return nil
-}
-
-type remoteClashKeyClass int
-
-const (
-	remoteClashRouteGraph remoteClashKeyClass = iota + 1
-	remoteClashClientConfig
-)
-
-// Client config keys steer the client's own resolver, so a remote URL may set
-// them only when the admin opts in (subClashRemoteDNS).
-var remoteClashKeyClasses = map[string]remoteClashKeyClass{
-	"proxy-groups":   remoteClashRouteGraph,
-	"rule-providers": remoteClashRouteGraph,
-	"rules":          remoteClashRouteGraph,
-	"dns":            remoteClashClientConfig,
-	"sniffer":        remoteClashClientConfig,
-}
-
-func remoteClashKeyAllowed(key string, allowClientConfig bool) bool {
-	switch remoteClashKeyClasses[key] {
-	case remoteClashRouteGraph:
-		return true
-	case remoteClashClientConfig:
-		return allowClientConfig
-	default:
-		return false
-	}
-}
-
-// mergeRemoteClashRules copies only keys listed in remoteClashKeyClasses and
-// never mutates remote: cached documents are shared.
-func mergeRemoteClashRules(base map[string]any, remote map[string]any, allowClientConfig bool) error {
-	if len(remote) == 0 {
-		return fmt.Errorf("remote Clash routing source must be a YAML map")
-	}
-
-	for key, value := range remote {
-		if !remoteClashKeyAllowed(key, allowClientConfig) {
-			continue
-		}
-		if remoteClashKeyClasses[key] == remoteClashClientConfig {
-			// A malformed dns or sniffer must not cost the client its routing.
-			if _, ok := value.(map[string]any); !ok {
-				continue
-			}
-		}
-		if err := validateRemoteClashValue(key, value); err != nil {
-			return err
-		}
-		switch key {
-		case "rules":
-			rules, _ := asAnySlice(value)
-			mergeClashRules(base, rules)
-		case "proxy-groups":
-			groups, _ := asAnySlice(value)
-			base["proxy-groups"] = mergeClashProxyGroups(base["proxy-groups"], groups)
-		default:
-			base[key] = value
-		}
-	}
-	return validateClashRouteGraph(base)
-}
-
-func validateRemoteClashValue(key string, value any) error {
-	switch key {
-	case "rules":
-		rules, ok := asAnySlice(value)
-		if !ok {
-			return fmt.Errorf("remote Clash rules must be a list")
-		}
-		for _, rule := range rules {
-			text, ok := rule.(string)
-			if !ok || strings.TrimSpace(text) == "" {
-				return fmt.Errorf("remote Clash rules must contain non-empty strings")
-			}
-		}
-	case "proxy-groups":
-		groups, ok := asAnySlice(value)
-		if !ok {
-			return fmt.Errorf("remote Clash proxy-groups must be a list")
-		}
-		seen := make(map[string]struct{}, len(groups))
-		for _, groupValue := range groups {
-			group, ok := groupValue.(map[string]any)
-			if !ok {
-				return fmt.Errorf("remote Clash proxy-groups must contain named group maps with a type")
-			}
-			name, nameOK := group["name"].(string)
-			groupType, typeOK := group["type"].(string)
-			if !nameOK || !typeOK || strings.TrimSpace(name) == "" || strings.TrimSpace(groupType) == "" {
-				return fmt.Errorf("remote Clash proxy-groups must contain named group maps with a type")
-			}
-			name = strings.TrimSpace(name)
-			if _, duplicate := seen[name]; duplicate {
-				return fmt.Errorf("remote Clash proxy-group name %q is duplicated", name)
-			}
-			seen[name] = struct{}{}
-			if useValue, exists := group["use"]; exists {
-				use, ok := asAnySlice(useValue)
-				if !ok || len(use) > 0 {
-					return fmt.Errorf("remote Clash proxy-group %q cannot use proxy-providers", name)
-				}
-			}
-		}
-	case "rule-providers":
-		providers, ok := value.(map[string]any)
-		if !ok {
-			return fmt.Errorf("remote Clash rule-providers must be a map")
-		}
-		for name, provider := range providers {
-			if strings.TrimSpace(name) == "" {
-				return fmt.Errorf("remote Clash rule-provider name must not be empty")
-			}
-			if _, ok := provider.(map[string]any); !ok {
-				return fmt.Errorf("remote Clash rule-provider %q must be a map", name)
-			}
-		}
-	}
-	return nil
-}
-
-func validateClashRouteGraph(config map[string]any) error {
-	known := map[string]struct{}{
-		"DIRECT": {}, "REJECT": {}, "REJECT-DROP": {}, "REJECT-TINYGIF": {}, "PASS": {}, "GLOBAL": {},
-	}
-	if proxies, ok := asAnySlice(config["proxies"]); ok {
-		for _, value := range proxies {
-			proxy, ok := value.(map[string]any)
-			if !ok {
-				continue
-			}
-			if name, ok := proxy["name"].(string); ok && strings.TrimSpace(name) != "" {
-				known[strings.TrimSpace(name)] = struct{}{}
-			}
-		}
-	}
-
-	groups, _ := asAnySlice(config["proxy-groups"])
-	for _, value := range groups {
-		if name := clashProxyGroupName(value); name != "" {
-			known[name] = struct{}{}
-		}
-	}
-	for _, value := range groups {
-		group, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
-		name := clashProxyGroupName(group)
-		refs, exists := group["proxies"]
-		if !exists {
-			continue
-		}
-		proxies, ok := asAnySlice(refs)
-		if !ok {
-			return fmt.Errorf("Clash proxy-group %q proxies must be a list", name)
-		}
-		for _, refValue := range proxies {
-			ref, ok := refValue.(string)
-			if !ok || strings.TrimSpace(ref) == "" {
-				return fmt.Errorf("Clash proxy-group %q contains an invalid proxy reference", name)
-			}
-			ref = strings.TrimSpace(ref)
-			if _, exists := known[ref]; !exists {
-				return fmt.Errorf("Clash proxy-group %q references unknown proxy or group %q", name, ref)
-			}
-		}
-	}
-
-	providers, _ := config["rule-providers"].(map[string]any)
-	for providerName, value := range providers {
-		provider, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
-		via, ok := provider["proxy"].(string)
-		if !ok || strings.TrimSpace(via) == "" {
-			continue
-		}
-		via = strings.TrimSpace(via)
-		if _, exists := known[via]; !exists {
-			return fmt.Errorf("Clash rule-provider %q references unknown proxy or group %q", providerName, via)
-		}
-	}
-
-	rules, _ := asAnySlice(config["rules"])
-	for _, value := range rules {
-		rule, ok := value.(string)
-		if !ok || strings.TrimSpace(rule) == "" {
-			return errors.New("Clash rules must contain non-empty strings")
-		}
-		parts := strings.Split(rule, ",")
-		for i := range parts {
-			parts[i] = strings.TrimSpace(parts[i])
-		}
-		if len(parts) < 2 {
-			return fmt.Errorf("invalid Clash rule %q", rule)
-		}
-		if strings.EqualFold(parts[0], "RULE-SET") {
-			if len(parts) < 3 {
-				return fmt.Errorf("invalid Clash RULE-SET rule %q", rule)
-			}
-			if _, exists := providers[parts[1]]; !exists {
-				return fmt.Errorf("Clash rule references unknown rule-provider %q", parts[1])
-			}
-		}
-		targetIndex := len(parts) - 1
-		// Mihomo IP rules may carry trailing no-resolve / src option flags.
-		for targetIndex >= 1 && (strings.EqualFold(parts[targetIndex], "no-resolve") || strings.EqualFold(parts[targetIndex], "src")) {
-			targetIndex--
-		}
-		if targetIndex < 1 {
-			return fmt.Errorf("invalid Clash rule target in %q", rule)
-		}
-		target := parts[targetIndex]
-		if _, exists := known[target]; !exists {
-			return fmt.Errorf("Clash rule references unknown proxy or group %q", target)
-		}
-	}
-	return nil
-}
-
-func mergeClashProxyGroups(baseValue any, remoteGroups []any) []any {
-	baseGroups, _ := asAnySlice(baseValue)
-	baseByName := make(map[string]any, len(baseGroups))
-	baseOrder := make([]string, 0, len(baseGroups))
-	for _, group := range baseGroups {
-		name := clashProxyGroupName(group)
-		if name == "" {
-			continue
-		}
-		baseByName[name] = group
-		baseOrder = append(baseOrder, name)
-	}
-
-	merged := make([]any, 0, len(remoteGroups)+len(baseGroups))
-	seen := make(map[string]struct{}, len(remoteGroups)+len(baseGroups))
-	for _, group := range remoteGroups {
-		name := clashProxyGroupName(group)
-		if name == "" {
-			continue
-		}
-		if _, duplicate := seen[name]; duplicate {
-			continue
-		}
-		seen[name] = struct{}{}
-		merged = append(merged, group)
-	}
-	for _, name := range baseOrder {
-		if _, replaced := seen[name]; replaced {
-			continue
-		}
-		merged = append(merged, baseByName[name])
-	}
-	return merged
-}
-
-func clashProxyGroupName(value any) string {
-	group, ok := value.(map[string]any)
-	if !ok {
-		return ""
-	}
-	name, _ := group["name"].(string)
-	return strings.TrimSpace(name)
 }
 
 func mergeClashRules(base map[string]any, customRules []any) {

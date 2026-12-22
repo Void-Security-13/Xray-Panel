@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Collapse, Modal, Radio, Spin, Tag, Tooltip } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 
 import { HttpUtil } from '@/utils';
-import { activateOnKey } from '@/utils/a11y';
 import type { Status } from '@/models/status';
 import GeodataSection from './GeodataSection';
 import './VersionModal.css';
@@ -37,27 +36,19 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
   const [versions, setVersions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setLoading(true);
-  }
+  const fetchVersions = useCallback(async () => {
+    setLoading(true);
+    try {
+      const msg = await HttpUtil.get<string[]>('/panel/api/server/getXrayVersion');
+      if (msg?.success) setVersions(msg.obj || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
-    let closed = false;
-    void (async () => {
-      try {
-        const msg = await HttpUtil.get<string[]>('/panel/api/server/getXrayVersion');
-        if (!closed && msg?.success) setVersions(msg.obj || []);
-      } finally {
-        if (!closed) setLoading(false);
-      }
-    })();
-    return () => {
-      closed = true;
-    };
-  }, [open]);
+    if (open) fetchVersions();
+  }, [open, fetchVersions]);
 
   function switchXrayVersion(version: string) {
     modal.confirm({
@@ -104,9 +95,14 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
   const activeKeyStr = Array.isArray(activeKey) ? activeKey[0] : activeKey;
 
   return (
-    <Modal open={open} title={t('pages.index.xrayUpdates')} footer={null} onCancel={onClose}>
+    <Modal
+      open={open}
+      title={t('pages.index.xrayUpdates')}
+      footer={null}
+      onCancel={onClose}
+    >
       {modalContextHolder}
-      <Spin aria-live="off" spinning={loading}>
+      <Spin spinning={loading}>
         <Collapse
           accordion
           activeKey={activeKey}
@@ -148,12 +144,8 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
                         <Tag color={index % 2 === 0 ? 'purple' : 'green'}>{file}</Tag>
                         <Tooltip title={t('update')}>
                           <ReloadOutlined
-                            className="geofile-reload-icon"
-                            role="button"
-                            tabIndex={0}
-                            aria-label={t('update')}
+                            className="reload-icon"
                             onClick={() => updateGeofile(file)}
-                            onKeyDown={activateOnKey(() => updateGeofile(file))}
                           />
                         </Tooltip>
                       </div>
@@ -171,7 +163,11 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
               key: '3',
               label: t('pages.index.geodataTitle'),
               children: (
-                <GeodataSection active={activeKeyStr === '3'} onBusy={onBusy} onClose={onClose} />
+                <GeodataSection
+                  active={activeKeyStr === '3'}
+                  onBusy={onBusy}
+                  onClose={onClose}
+                />
               ),
             },
           ]}

@@ -1,42 +1,51 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { isLegacyInboundQuery } from './inboundInvalidation';
-import { getSharedWebSocketClient } from '@/api/websocket';
+import { WebSocketClient } from '@/api/websocket';
 import { keys } from '@/api/queryKeys';
 import { isRecentLocalInvalidate } from '@/api/invalidationTracker';
 
 type Handler = (payload: unknown) => void;
 
+interface SharedClient {
+  connect(): void;
+  on(event: string, fn: Handler): void;
+  off(event: string, fn: Handler): void;
+}
+
+let sharedClient: SharedClient | null = null;
+
+function getSharedClient(): SharedClient {
+  if (sharedClient) return sharedClient;
+  const basePath = (typeof window !== 'undefined' && window.X_UI_BASE_PATH) || '';
+  sharedClient = new WebSocketClient(basePath) as SharedClient;
+  return sharedClient;
+}
+
+let invalidateTimer: number | null = null;
+
 export function useWebSocketBridge() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    const client = getSharedWebSocketClient();
-    const pendingInvalidations = new Set<'inbounds' | 'clients'>();
-    let invalidateTimer: number | undefined;
+    const client = getSharedClient();
 
     const onInvalidate: Handler = (payload) => {
       const p = payload as { type?: string } | undefined;
       if (!p || (p.type !== 'inbounds' && p.type !== 'clients')) return;
-      pendingInvalidations.add(p.type);
-      if (invalidateTimer !== undefined) return;
+      if (invalidateTimer != null) clearTimeout(invalidateTimer);
       invalidateTimer = window.setTimeout(() => {
-        invalidateTimer = undefined;
-        if (!isRecentLocalInvalidate()) {
-          for (const type of pendingInvalidations) {
-            queryClient.invalidateQueries({
-              queryKey: keys[type].root(),
-              predicate: type === 'inbounds' ? isLegacyInboundQuery : undefined,
-            });
-          }
+        invalidateTimer = null;
+        if (isRecentLocalInvalidate()) return;
+        if (p.type === 'inbounds') {
+          queryClient.invalidateQueries({ queryKey: ['inbounds'] });
+        } else {
+          queryClient.invalidateQueries({ queryKey: ['clients'] });
         }
-        pendingInvalidations.clear();
       }, 200);
     };
 
     const onOutbounds: Handler = (payload) => {
-      if (!Array.isArray(payload)) return;
       queryClient.setQueryData(keys.xray.outboundsTraffic(), payload);
     };
 
@@ -61,7 +70,10 @@ export function useWebSocketBridge() {
       client.off('outbounds', onOutbounds);
       client.off('nodes', onNodes);
       client.off('inbounds', onInbounds);
-      clearTimeout(invalidateTimer);
+      if (invalidateTimer != null) {
+        clearTimeout(invalidateTimer);
+        invalidateTimer = null;
+      }
     };
   }, [queryClient]);
 }

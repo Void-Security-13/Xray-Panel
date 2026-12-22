@@ -1,281 +1,138 @@
+// Package entity defines data structures and entities used by the web layer of the 3x-ui panel.
 package entity
 
 import (
 	"crypto/tls"
 	"math"
 	"net"
-	"net/mail"
-	"net/netip"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/cronspec"
 )
 
+// Msg represents a standard API response message with success status, message text, and optional data object.
 type Msg struct {
-	Success bool   `json:"success"`
-	Msg     string `json:"msg"`
-	Obj     any    `json:"obj"`
+	Success bool   `json:"success"` // Indicates if the operation was successful
+	Msg     string `json:"msg"`     // Response message text
+	Obj     any    `json:"obj"`     // Optional data object
 }
 
-// PanelRestart describes the listener that took the restart call and the one that follows.
-type PanelRestart struct {
-	Port     int  `json:"port" example:"2053"`
-	TLS      bool `json:"tls" example:"false"`
-	NextPort int  `json:"nextPort" example:"2053"`
-	NextTLS  bool `json:"nextTls" example:"false"`
-}
-
+// AllSetting contains all configuration settings for the 3x-ui panel including web server, Telegram bot, and subscription settings.
 type AllSetting struct {
-	WebListen     string `json:"webListen" form:"webListen"`
-	WebDomain     string `json:"webDomain" form:"webDomain"`
-	WebPort       int    `json:"webPort" form:"webPort" validate:"gte=1,lte=65535"`
-	WebCertFile   string `json:"webCertFile" form:"webCertFile"`
-	WebKeyFile    string `json:"webKeyFile" form:"webKeyFile"`
-	WebBasePath   string `json:"webBasePath" form:"webBasePath"`
-	SessionMaxAge int    `json:"sessionMaxAge" form:"sessionMaxAge" validate:"gte=1,lte=525600"`
-	// 0 stops refreshing the detected public IP after the first success.
-	PublicIpRefreshMinutes  int    `json:"publicIpRefreshMinutes" form:"publicIpRefreshMinutes" validate:"gte=0,lte=10080"`
-	PublicIpv6Detect        bool   `json:"publicIpv6Detect" form:"publicIpv6Detect"`
-	PublicIpv4Override      string `json:"publicIpv4Override" form:"publicIpv4Override"`
-	PublicIpv6Override      string `json:"publicIpv6Override" form:"publicIpv6Override"`
-	TrustedProxyCIDRs       string `json:"trustedProxyCIDRs" form:"trustedProxyCIDRs"`
-	RealityScanCandidates   string `json:"realityScanCandidates" form:"realityScanCandidates"`
-	IpLimitAllowlist        string `json:"ipLimitAllowlist" form:"ipLimitAllowlist"`
-	PanelOutbound           string `json:"panelOutbound" form:"panelOutbound"`
-	NetworkTrafficMode      string `json:"networkTrafficMode" form:"networkTrafficMode" validate:"omitempty,oneof=legacy auto manual" example:"legacy"`
-	NetworkTrafficInterface string `json:"networkTrafficInterface" form:"networkTrafficInterface" example:"eth0"`
+	// Web server settings
+	WebListen         string `json:"webListen" form:"webListen"`                                     // Web server listen IP address
+	WebDomain         string `json:"webDomain" form:"webDomain"`                                     // Web server domain for domain validation
+	WebPort           int    `json:"webPort" form:"webPort" validate:"gte=1,lte=65535"`              // Web server port number
+	WebCertFile       string `json:"webCertFile" form:"webCertFile"`                                 // Path to SSL certificate file for web server
+	WebKeyFile        string `json:"webKeyFile" form:"webKeyFile"`                                   // Path to SSL private key file for web server
+	WebBasePath       string `json:"webBasePath" form:"webBasePath"`                                 // Base path for web panel URLs
+	SessionMaxAge     int    `json:"sessionMaxAge" form:"sessionMaxAge" validate:"gte=1,lte=525600"` // Session maximum age in minutes (cap at one year)
+	TrustedProxyCIDRs string `json:"trustedProxyCIDRs" form:"trustedProxyCIDRs"`                     // Trusted reverse proxy IPs/CIDRs for forwarded headers
+	PanelOutbound     string `json:"panelOutbound" form:"panelOutbound"`                             // Xray outbound tag for the panel's own outbound HTTP (update checks/downloads, Telegram, geo updates, outbound-subscription fetches)
 
-	PageSize                   int    `json:"pageSize" form:"pageSize" validate:"gte=0,lte=1000"`
-	ExpireDiff                 int    `json:"expireDiff" form:"expireDiff" validate:"gte=0"`
-	TrafficDiff                int    `json:"trafficDiff" form:"trafficDiff" validate:"gte=0,lte=100"`
-	RemarkTemplate             string `json:"remarkTemplate" form:"remarkTemplate"`
-	SubShowIdentityOnAllLinks  bool   `json:"subShowIdentityOnAllLinks" form:"subShowIdentityOnAllLinks"`
-	SubInfoNodeEnable          bool   `json:"subInfoNodeEnable" form:"subInfoNodeEnable"`
-	SubHwidRejectWithConfig    bool   `json:"subHwidRejectWithConfig" form:"subHwidRejectWithConfig"`
-	SubHwidManualImportOnPage  bool   `json:"subHwidManualImportOnPage" form:"subHwidManualImportOnPage"`
-	McpEnable                  bool   `json:"mcpEnable" form:"mcpEnable"`
-	SubHostSortMode            string `json:"subHostSortMode" form:"subHostSortMode" example:"inbound-first"`
-	InboundListOrder           string `json:"inboundListOrder" form:"inboundListOrder" example:"id"`
-	SubCalendarExpireInclusive bool   `json:"subCalendarExpireInclusive" form:"subCalendarExpireInclusive"`
-	SubExpiredTemplate         string `json:"subExpiredTemplate" form:"subExpiredTemplate"`
-	SubTrafficDepletedTemplate string `json:"subTrafficDepletedTemplate" form:"subTrafficDepletedTemplate"`
-	Datepicker                 string `json:"datepicker" form:"datepicker"`
+	// UI settings
+	PageSize    int    `json:"pageSize" form:"pageSize" validate:"gte=0,lte=1000"`      // Number of items per page in lists (0 disables pagination)
+	ExpireDiff  int    `json:"expireDiff" form:"expireDiff" validate:"gte=0"`           // Expiration warning threshold in days
+	TrafficDiff int    `json:"trafficDiff" form:"trafficDiff" validate:"gte=0,lte=100"` // Traffic warning threshold percentage
+	RemarkModel string `json:"remarkModel" form:"remarkModel"`                          // Remark model pattern for inbounds
+	Datepicker  string `json:"datepicker" form:"datepicker"`                            // Date picker format
 
-	TgBotEnable     bool   `json:"tgBotEnable" form:"tgBotEnable"`
-	TgBotToken      string `json:"tgBotToken" form:"tgBotToken"`
-	TgBotProxy      string `json:"tgBotProxy" form:"tgBotProxy"`
-	TgBotAPIServer  string `json:"tgBotAPIServer" form:"tgBotAPIServer"`
-	TgBotChatId     string `json:"tgBotChatId" form:"tgBotChatId"`
-	TgRunTime       string `json:"tgRunTime" form:"tgRunTime"`
-	TgBotBackup     bool   `json:"tgBotBackup" form:"tgBotBackup"`
-	TgCpu           int    `json:"tgCpu" form:"tgCpu" validate:"gte=0,lte=100"`
-	TgMemory        int    `json:"tgMemory" form:"tgMemory" validate:"gte=0,lte=100"`
-	TgLang          string `json:"tgLang" form:"tgLang"`
-	TgEnabledEvents string `json:"tgEnabledEvents" form:"tgEnabledEvents"`
+	// Telegram bot settings
+	TgBotEnable      bool   `json:"tgBotEnable" form:"tgBotEnable"`              // Enable Telegram bot notifications
+	TgBotToken       string `json:"tgBotToken" form:"tgBotToken"`                // Telegram bot token
+	TgBotProxy       string `json:"tgBotProxy" form:"tgBotProxy"`                // Proxy URL for Telegram bot
+	TgBotAPIServer   string `json:"tgBotAPIServer" form:"tgBotAPIServer"`        // Custom API server for Telegram bot
+	TgBotChatId      string `json:"tgBotChatId" form:"tgBotChatId"`              // Telegram chat ID for notifications
+	TgRunTime        string `json:"tgRunTime" form:"tgRunTime"`                  // Cron schedule for Telegram notifications
+	TgBotBackup      bool   `json:"tgBotBackup" form:"tgBotBackup"`              // Enable database backup via Telegram
+	TgBotLoginNotify bool   `json:"tgBotLoginNotify" form:"tgBotLoginNotify"`    // Send login notifications
+	TgCpu            int    `json:"tgCpu" form:"tgCpu" validate:"gte=0,lte=100"` // CPU usage threshold for alerts (percent)
+	TgLang           string `json:"tgLang" form:"tgLang"`                        // Telegram bot language
 
-	SmtpEnable         bool   `json:"smtpEnable" form:"smtpEnable"`
-	SmtpHost           string `json:"smtpHost" form:"smtpHost"`
-	SmtpPort           int    `json:"smtpPort" form:"smtpPort" validate:"gte=1,lte=65535"`
-	SmtpUsername       string `json:"smtpUsername" form:"smtpUsername"`
-	SmtpPassword       string `json:"smtpPassword" form:"smtpPassword"`
-	SmtpFrom           string `json:"smtpFrom" form:"smtpFrom"`
-	SmtpFromName       string `json:"smtpFromName" form:"smtpFromName"`
-	SmtpTo             string `json:"smtpTo" form:"smtpTo"`
-	SmtpEncryptionType string `json:"smtpEncryptionType" form:"smtpEncryptionType"`
-	SmtpEnabledEvents  string `json:"smtpEnabledEvents" form:"smtpEnabledEvents"`
-	SmtpCpu            int    `json:"smtpCpu" form:"smtpCpu" validate:"gte=0,lte=100"`
-	SmtpMemory         int    `json:"smtpMemory" form:"smtpMemory" validate:"gte=0,lte=100"`
+	// Security settings
+	TimeLocation    string `json:"timeLocation" form:"timeLocation"`       // Time zone location
+	TwoFactorEnable bool   `json:"twoFactorEnable" form:"twoFactorEnable"` // Enable two-factor authentication
+	TwoFactorToken  string `json:"twoFactorToken" form:"twoFactorToken"`   // Two-factor authentication token
 
-	WechatEnable        bool   `json:"wechatEnable" form:"wechatEnable"`
-	WechatMode          string `json:"wechatMode" form:"wechatMode"`
-	WechatWebhookURL    string `json:"wechatWebhookURL" form:"wechatWebhookURL"`
-	WechatToken         string `json:"wechatToken" form:"wechatToken"`
-	WechatLang          string `json:"wechatLang" form:"wechatLang"`
-	WechatReportEnable  bool   `json:"wechatReportEnable" form:"wechatReportEnable"`
-	WechatRunTime       string `json:"wechatRunTime" form:"wechatRunTime"`
-	WechatEnabledEvents string `json:"wechatEnabledEvents" form:"wechatEnabledEvents"`
-	WechatCpu           int    `json:"wechatCpu" form:"wechatCpu" validate:"gte=0,lte=100"`
-	WechatMemory        int    `json:"wechatMemory" form:"wechatMemory" validate:"gte=0,lte=100"`
+	// Subscription server settings
+	SubEnable                   bool   `json:"subEnable" form:"subEnable"`                                     // Enable subscription server
+	SubJsonEnable               bool   `json:"subJsonEnable" form:"subJsonEnable"`                             // Enable JSON subscription endpoint
+	SubTitle                    string `json:"subTitle" form:"subTitle"`                                       // Subscription title
+	SubSupportUrl               string `json:"subSupportUrl" form:"subSupportUrl"`                             // Subscription support URL
+	SubProfileUrl               string `json:"subProfileUrl" form:"subProfileUrl"`                             // Subscription profile URL
+	SubAnnounce                 string `json:"subAnnounce" form:"subAnnounce"`                                 // Subscription announce
+	SubEnableRouting            bool   `json:"subEnableRouting" form:"subEnableRouting"`                       // Enable routing for subscription
+	SubRoutingRules             string `json:"subRoutingRules" form:"subRoutingRules"`                         // Subscription global routing rules (Only for Happ)
+	SubListen                   string `json:"subListen" form:"subListen"`                                     // Subscription server listen IP
+	SubPort                     int    `json:"subPort" form:"subPort" validate:"gte=1,lte=65535"`              // Subscription server port
+	SubPath                     string `json:"subPath" form:"subPath"`                                         // Base path for subscription URLs
+	SubDomain                   string `json:"subDomain" form:"subDomain"`                                     // Domain for subscription server validation
+	SubCertFile                 string `json:"subCertFile" form:"subCertFile"`                                 // SSL certificate file for subscription server
+	SubKeyFile                  string `json:"subKeyFile" form:"subKeyFile"`                                   // SSL private key file for subscription server
+	SubUpdates                  int    `json:"subUpdates" form:"subUpdates" validate:"gte=0,lte=525600"`       // Subscription update interval in minutes
+	ExternalTrafficInformEnable bool   `json:"externalTrafficInformEnable" form:"externalTrafficInformEnable"` // Enable external traffic reporting
+	ExternalTrafficInformURI    string `json:"externalTrafficInformURI" form:"externalTrafficInformURI"`       // URI for external traffic reporting
+	RestartXrayOnClientDisable  bool   `json:"restartXrayOnClientDisable" form:"restartXrayOnClientDisable"`   // Restart Xray when clients are auto-disabled by expiry/traffic limit
+	SubEncrypt                  bool   `json:"subEncrypt" form:"subEncrypt"`                                   // Encrypt subscription responses
+	SubShowInfo                 bool   `json:"subShowInfo" form:"subShowInfo"`                                 // Show client information in subscriptions
+	SubEmailInRemark            bool   `json:"subEmailInRemark" form:"subEmailInRemark"`                       // Include email in subscription remark/name
+	SubURI                      string `json:"subURI" form:"subURI"`                                           // Subscription server URI
+	SubJsonPath                 string `json:"subJsonPath" form:"subJsonPath"`                                 // Path for JSON subscription endpoint
+	SubJsonURI                  string `json:"subJsonURI" form:"subJsonURI"`                                   // JSON subscription server URI
+	SubClashEnable              bool   `json:"subClashEnable" form:"subClashEnable"`                           // Enable Clash/Mihomo subscription endpoint
+	SubClashPath                string `json:"subClashPath" form:"subClashPath"`                               // Path for Clash/Mihomo subscription endpoint
+	SubClashURI                 string `json:"subClashURI" form:"subClashURI"`                                 // Clash/Mihomo subscription server URI
+	SubClashEnableRouting       bool   `json:"subClashEnableRouting" form:"subClashEnableRouting"`             // Enable global routing rules for Clash/Mihomo
+	SubClashRules               string `json:"subClashRules" form:"subClashRules"`                             // Clash/Mihomo global routing rules
+	SubJsonMux                  string `json:"subJsonMux" form:"subJsonMux"`                                   // JSON subscription mux configuration
+	SubJsonRules                string `json:"subJsonRules" form:"subJsonRules"`
+	SubJsonFinalMask            string `json:"subJsonFinalMask" form:"subJsonFinalMask"` // JSON subscription global finalmask (tcp/udp masks + quicParams)
+	SubThemeDir                 string `json:"subThemeDir" form:"subThemeDir"`           // Absolute path to a folder containing a custom subscription page template
 
-	DiscordBotEnable     bool   `json:"discordBotEnable" form:"discordBotEnable"`
-	DiscordBotToken      string `json:"discordBotToken" form:"discordBotToken"`
-	DiscordChannelId     string `json:"discordChannelId" form:"discordChannelId"`
-	DiscordAdminIds      string `json:"discordAdminIds" form:"discordAdminIds"`
-	DiscordRunTime       string `json:"discordRunTime" form:"discordRunTime"`
-	DiscordBotBackup     bool   `json:"discordBotBackup" form:"discordBotBackup"`
-	DiscordCpu           int    `json:"discordCpu" form:"discordCpu" validate:"gte=0,lte=100"`
-	DiscordMemory        int    `json:"discordMemory" form:"discordMemory" validate:"gte=0,lte=100"`
-	DiscordLang          string `json:"discordLang" form:"discordLang"`
-	DiscordEnabledEvents string `json:"discordEnabledEvents" form:"discordEnabledEvents"`
+	// LDAP settings
+	LdapEnable     bool   `json:"ldapEnable" form:"ldapEnable"`
+	LdapHost       string `json:"ldapHost" form:"ldapHost"`
+	LdapPort       int    `json:"ldapPort" form:"ldapPort" validate:"gte=0,lte=65535"`
+	LdapUseTLS     bool   `json:"ldapUseTLS" form:"ldapUseTLS"`
+	LdapBindDN     string `json:"ldapBindDN" form:"ldapBindDN"`
+	LdapPassword   string `json:"ldapPassword" form:"ldapPassword"`
+	LdapBaseDN     string `json:"ldapBaseDN" form:"ldapBaseDN"`
+	LdapUserFilter string `json:"ldapUserFilter" form:"ldapUserFilter"`
+	LdapUserAttr   string `json:"ldapUserAttr" form:"ldapUserAttr"` // e.g., mail or uid
+	LdapVlessField string `json:"ldapVlessField" form:"ldapVlessField"`
+	LdapSyncCron   string `json:"ldapSyncCron" form:"ldapSyncCron"`
+	// Generic flag configuration
+	LdapFlagField         string `json:"ldapFlagField" form:"ldapFlagField"`
+	LdapTruthyValues      string `json:"ldapTruthyValues" form:"ldapTruthyValues"`
+	LdapInvertFlag        bool   `json:"ldapInvertFlag" form:"ldapInvertFlag"`
+	LdapInboundTags       string `json:"ldapInboundTags" form:"ldapInboundTags"`
+	LdapAutoCreate        bool   `json:"ldapAutoCreate" form:"ldapAutoCreate"`
+	LdapAutoDelete        bool   `json:"ldapAutoDelete" form:"ldapAutoDelete"`
+	LdapDefaultTotalGB    int    `json:"ldapDefaultTotalGB" form:"ldapDefaultTotalGB" validate:"gte=0"`
+	LdapDefaultExpiryDays int    `json:"ldapDefaultExpiryDays" form:"ldapDefaultExpiryDays" validate:"gte=0"`
+	LdapDefaultLimitIP    int    `json:"ldapDefaultLimitIP" form:"ldapDefaultLimitIP" validate:"gte=0"`
+	// JSON subscription routing rules
 
-	OutboundDownThreshold int `json:"outboundDownThreshold" form:"outboundDownThreshold" validate:"gte=1,lte=100"`
-	NodeDownThreshold     int `json:"nodeDownThreshold" form:"nodeDownThreshold" validate:"gte=1,lte=100"`
-
-	// A client is reported for using more than this many MB within this many minutes; 0 turns it off.
-	ClientTrafficAlertMB      int `json:"clientTrafficAlertMB" form:"clientTrafficAlertMB" validate:"gte=0,lte=104857600"`
-	ClientTrafficAlertMinutes int `json:"clientTrafficAlertMinutes" form:"clientTrafficAlertMinutes" validate:"gte=0,lte=1440"`
-
-	TimeLocation    string `json:"timeLocation" form:"timeLocation"`
-	TwoFactorEnable bool   `json:"twoFactorEnable" form:"twoFactorEnable"`
-	TwoFactorToken  string `json:"twoFactorToken" form:"twoFactorToken"`
-
-	HappLinkEnable              bool   `json:"happLinkEnable" form:"happLinkEnable"`
-	SubEnable                   bool   `json:"subEnable" form:"subEnable"`
-	SubJsonEnable               bool   `json:"subJsonEnable" form:"subJsonEnable"`
-	SubJsonAutoDetect           bool   `json:"subJsonAutoDetect" form:"subJsonAutoDetect"`
-	SubJsonAlwaysArray          bool   `json:"subJsonAlwaysArray" form:"subJsonAlwaysArray"`
-	SubJsonUserAgentRegex       string `json:"subJsonUserAgentRegex" form:"subJsonUserAgentRegex"`
-	SubClashAutoDetect          bool   `json:"subClashAutoDetect" form:"subClashAutoDetect"`
-	SubClashUserAgentRegex      string `json:"subClashUserAgentRegex" form:"subClashUserAgentRegex"`
-	SubTitle                    string `json:"subTitle" form:"subTitle"`
-	SubSupportUrl               string `json:"subSupportUrl" form:"subSupportUrl"`
-	SubProfileMode              string `json:"subProfileMode" form:"subProfileMode"`
-	SubProfileUrl               string `json:"subProfileUrl" form:"subProfileUrl"`
-	SubAnnounce                 string `json:"subAnnounce" form:"subAnnounce"`
-	SubEnableRouting            bool   `json:"subEnableRouting" form:"subEnableRouting"`
-	SubRoutingRules             string `json:"subRoutingRules" form:"subRoutingRules"`
-	SubIncyEnableRouting        bool   `json:"subIncyEnableRouting" form:"subIncyEnableRouting"`
-	SubIncyRoutingRules         string `json:"subIncyRoutingRules" form:"subIncyRoutingRules"`
-	SubListen                   string `json:"subListen" form:"subListen"`
-	SubPort                     int    `json:"subPort" form:"subPort" validate:"gte=1,lte=65535"`
-	SubPath                     string `json:"subPath" form:"subPath"`
-	SubDomain                   string `json:"subDomain" form:"subDomain"`
-	SubCertFile                 string `json:"subCertFile" form:"subCertFile"`
-	SubKeyFile                  string `json:"subKeyFile" form:"subKeyFile"`
-	ExternalSubUserAgent        string `json:"externalSubUserAgent" form:"externalSubUserAgent"`
-	SubUpdates                  int    `json:"subUpdates" form:"subUpdates" validate:"gte=0,lte=525600"`
-	SubRateLimitEnable          bool   `json:"subRateLimitEnable" form:"subRateLimitEnable"`
-	SubRateLimit                int    `json:"subRateLimit" form:"subRateLimit" validate:"gte=1,lte=1000"`
-	ExternalTrafficInformEnable bool   `json:"externalTrafficInformEnable" form:"externalTrafficInformEnable"`
-	ExternalTrafficInformURI    string `json:"externalTrafficInformURI" form:"externalTrafficInformURI"`
-	TrafficInformInterval       int    `json:"externalTrafficInformInterval" form:"externalTrafficInformInterval" example:"5"`
-	RestartXrayOnClientDisable  bool   `json:"restartXrayOnClientDisable" form:"restartXrayOnClientDisable"`
-
-	RestartOnClientDepleted *bool `json:"restartXrayOnClientDepleted,omitempty" form:"restartXrayOnClientDepleted"`
-	NodeTrafficFetchTimeout int   `json:"nodeTrafficFetchTimeout" form:"nodeTrafficFetchTimeout" example:"4"`
-
-	SubEncrypt            bool   `json:"subEncrypt" form:"subEncrypt"`
-	SubURI                string `json:"subURI" form:"subURI"`
-	SubJsonPath           string `json:"subJsonPath" form:"subJsonPath"`
-	SubJsonURI            string `json:"subJsonURI" form:"subJsonURI"`
-	SubClashEnable        bool   `json:"subClashEnable" form:"subClashEnable"`
-	SubClashPath          string `json:"subClashPath" form:"subClashPath"`
-	SubClashURI           string `json:"subClashURI" form:"subClashURI"`
-	SubClashEnableRouting bool   `json:"subClashEnableRouting" form:"subClashEnableRouting"`
-	SubClashRules         string `json:"subClashRules" form:"subClashRules"`
-	SubClashRemoteDNS     bool   `json:"subClashRemoteDNS" form:"subClashRemoteDNS"`
-	SubJsonMux            string `json:"subJsonMux" form:"subJsonMux"`
-	SubJsonRules          string `json:"subJsonRules" form:"subJsonRules"`
-	SubJsonRoutingRules   string `json:"subJsonRoutingRules" form:"subJsonRoutingRules"`
-	SubJsonDns            string `json:"subJsonDns" form:"subJsonDns"`
-	SubJsonFinalMask      string `json:"subJsonFinalMask" form:"subJsonFinalMask"`
-	SubJsonObservatory    string `json:"subJsonObservatory" form:"subJsonObservatory"`
-	SubThemeDir           string `json:"subThemeDir" form:"subThemeDir"`
-	SubHideSettings       bool   `json:"subHideSettings" form:"subHideSettings"`
-
-	// Happ client customization settings (app-management / routing / UX).
-	SubHappAutoDetect          bool   `json:"subHappAutoDetect" form:"subHappAutoDetect"`
-	SubHappProviderId          string `json:"subHappProviderId" form:"subHappProviderId"`
-	SubHappNewUrl              string `json:"subHappNewUrl" form:"subHappNewUrl"`
-	SubHappFallbackUrl         string `json:"subHappFallbackUrl" form:"subHappFallbackUrl"`
-	SubHappSubInfoColor        string `json:"subHappSubInfoColor" form:"subHappSubInfoColor"`
-	SubHappSubInfoText         string `json:"subHappSubInfoText" form:"subHappSubInfoText"`
-	SubHappSubInfoButtonText   string `json:"subHappSubInfoButtonText" form:"subHappSubInfoButtonText"`
-	SubHappSubInfoButtonLink   string `json:"subHappSubInfoButtonLink" form:"subHappSubInfoButtonLink"`
-	SubHappSubExpire           bool   `json:"subHappSubExpire" form:"subHappSubExpire"`
-	SubHappSubExpireButtonLink string `json:"subHappSubExpireButtonLink" form:"subHappSubExpireButtonLink"`
-	SubHappNotificationExpire  bool   `json:"subHappNotificationExpire" form:"subHappNotificationExpire"`
-	SubHappNoLimit             bool   `json:"subHappNoLimit" form:"subHappNoLimit"`
-	SubHappAlwaysHwid          bool   `json:"subHappAlwaysHwid" form:"subHappAlwaysHwid"`
-	SubHappTunMode             string `json:"subHappTunMode" form:"subHappTunMode"`
-	SubHappTunType             string `json:"subHappTunType" form:"subHappTunType"`
-	SubHappExcludeRoutes       string `json:"subHappExcludeRoutes" form:"subHappExcludeRoutes"`
-	SubHappExcludeApns         bool   `json:"subHappExcludeApns" form:"subHappExcludeApns"`
-	SubHappColorProfile        string `json:"subHappColorProfile" form:"subHappColorProfile"`
-	SubHappPingType            string `json:"subHappPingType" form:"subHappPingType"`
-	SubHappAutoConnect         bool   `json:"subHappAutoConnect" form:"subHappAutoConnect"`
-	SubHappAutoConnectType     string `json:"subHappAutoConnectType" form:"subHappAutoConnectType"`
-	SubHappPerAppMode          string `json:"subHappPerAppMode" form:"subHappPerAppMode"`
-	SubHappPerAppList          string `json:"subHappPerAppList" form:"subHappPerAppList"`
-	SubHappLocalProxyAuth      string `json:"subHappLocalProxyAuth" form:"subHappLocalProxyAuth"`
-
-	// When true, the Incy app-management headers are sent to subscribers whose
-	// User-Agent identifies the Incy app. When false, none of them are sent.
-	SubIncyAppAutoDetect bool `json:"subIncyAppAutoDetect" form:"subIncyAppAutoDetect"`
-
-	// Incy client customization settings (app-management). A "" value omits
-	// the header so the subscriber's own app setting is left alone.
-	SubIncyProfileDescription  string `json:"subIncyProfileDescription" form:"subIncyProfileDescription"`
-	SubIncySortOrder           string `json:"subIncySortOrder" form:"subIncySortOrder"`
-	SubIncySupportEmail        string `json:"subIncySupportEmail" form:"subIncySupportEmail"`
-	SubIncyAnnounceUrl         string `json:"subIncyAnnounceUrl" form:"subIncyAnnounceUrl"`
-	SubIncyPremiumUrl          string `json:"subIncyPremiumUrl" form:"subIncyPremiumUrl"`
-	SubIncyBannerText          string `json:"subIncyBannerText" form:"subIncyBannerText"`
-	SubIncyBannerButtonText    string `json:"subIncyBannerButtonText" form:"subIncyBannerButtonText"`
-	SubIncyBannerButtonUrl     string `json:"subIncyBannerButtonUrl" form:"subIncyBannerButtonUrl"`
-	SubIncyBannerBgColor       string `json:"subIncyBannerBgColor" form:"subIncyBannerBgColor"`
-	SubIncyBannerButtonColor   string `json:"subIncyBannerButtonColor" form:"subIncyBannerButtonColor"`
-	SubIncyHideUrl             string `json:"subIncyHideUrl" form:"subIncyHideUrl"`
-	SubIncyHideCheck           string `json:"subIncyHideCheck" form:"subIncyHideCheck"`
-	SubIncyNoLimitEnabled      string `json:"subIncyNoLimitEnabled" form:"subIncyNoLimitEnabled"`
-	SubIncyPerAppEnable        string `json:"subIncyPerAppEnable" form:"subIncyPerAppEnable"`
-	SubIncyPerAppMode          string `json:"subIncyPerAppMode" form:"subIncyPerAppMode"`
-	SubIncyPerAppList          string `json:"subIncyPerAppList" form:"subIncyPerAppList"`
-	SubIncyFragmentationEnable string `json:"subIncyFragmentationEnable" form:"subIncyFragmentationEnable"`
-	SubIncyFragmentLength      string `json:"subIncyFragmentLength" form:"subIncyFragmentLength"`
-	SubIncyFragmentInterval    string `json:"subIncyFragmentInterval" form:"subIncyFragmentInterval"`
-	SubIncyFragmentPackets     string `json:"subIncyFragmentPackets" form:"subIncyFragmentPackets"`
-	SubIncyNoisesEnable        string `json:"subIncyNoisesEnable" form:"subIncyNoisesEnable"`
-	SubIncyNoisesType          string `json:"subIncyNoisesType" form:"subIncyNoisesType"`
-	SubIncyNoisesPacket        string `json:"subIncyNoisesPacket" form:"subIncyNoisesPacket"`
-	SubIncyNoisesDelay         string `json:"subIncyNoisesDelay" form:"subIncyNoisesDelay"`
-	SubIncyResolveEnable       string `json:"subIncyResolveEnable" form:"subIncyResolveEnable"`
-	SubIncyResolveDnsDomain    string `json:"subIncyResolveDnsDomain" form:"subIncyResolveDnsDomain"`
-	SubIncyResolveDnsIp        string `json:"subIncyResolveDnsIp" form:"subIncyResolveDnsIp"`
-
-	LdapEnable             bool   `json:"ldapEnable" form:"ldapEnable"`
-	LdapHost               string `json:"ldapHost" form:"ldapHost"`
-	LdapPort               int    `json:"ldapPort" form:"ldapPort" validate:"gte=0,lte=65535"`
-	LdapUseTLS             bool   `json:"ldapUseTLS" form:"ldapUseTLS"`
-	LdapInsecureSkipVerify bool   `json:"ldapInsecureSkipVerify" form:"ldapInsecureSkipVerify"`
-	LdapBindDN             string `json:"ldapBindDN" form:"ldapBindDN"`
-	LdapPassword           string `json:"ldapPassword" form:"ldapPassword"`
-	LdapBaseDN             string `json:"ldapBaseDN" form:"ldapBaseDN"`
-	LdapUserFilter         string `json:"ldapUserFilter" form:"ldapUserFilter"`
-	LdapUserAttr           string `json:"ldapUserAttr" form:"ldapUserAttr"`
-	LdapVlessField         string `json:"ldapVlessField" form:"ldapVlessField"`
-	LdapSyncCron           string `json:"ldapSyncCron" form:"ldapSyncCron"`
-	LdapFlagField          string `json:"ldapFlagField" form:"ldapFlagField"`
-	LdapTruthyValues       string `json:"ldapTruthyValues" form:"ldapTruthyValues"`
-	LdapInvertFlag         bool   `json:"ldapInvertFlag" form:"ldapInvertFlag"`
-	LdapInboundTags        string `json:"ldapInboundTags" form:"ldapInboundTags"`
-	LdapAutoCreate         bool   `json:"ldapAutoCreate" form:"ldapAutoCreate"`
-	LdapAutoDelete         bool   `json:"ldapAutoDelete" form:"ldapAutoDelete"`
-	LdapDefaultTotalGB     int    `json:"ldapDefaultTotalGB" form:"ldapDefaultTotalGB" validate:"gte=0"`
-	LdapDefaultExpiryDays  int    `json:"ldapDefaultExpiryDays" form:"ldapDefaultExpiryDays" validate:"gte=0"`
-	LdapDefaultLimitIP     int    `json:"ldapDefaultLimitIP" form:"ldapDefaultLimitIP" validate:"gte=0"`
-
+	// WARP
 	WarpUpdateInterval int `json:"warpUpdateInterval" form:"warpUpdateInterval" validate:"gte=0"`
 }
 
+// AllSettingView is the browser-safe settings read model. Secret values
+// are redacted from the embedded write model and represented by presence
+// flags so the UI can show configured/not configured state.
 type AllSettingView struct {
 	AllSetting
 
-	HasTgBotToken       bool `json:"hasTgBotToken"`
-	HasTwoFactorToken   bool `json:"hasTwoFactorToken"`
-	HasLdapPassword     bool `json:"hasLdapPassword"`
-	HasApiToken         bool `json:"hasApiToken"`
-	HasWarpSecret       bool `json:"hasWarpSecret"`
-	HasNordSecret       bool `json:"hasNordSecret"`
-	HasSmtpPassword     bool `json:"hasSmtpPassword"`
-	HasDiscordBotToken  bool `json:"hasDiscordBotToken"`
-	HasWechatWebhookURL bool `json:"hasWechatWebhookURL"`
-	HasWechatToken      bool `json:"hasWechatToken"`
+	HasTgBotToken     bool `json:"hasTgBotToken"`
+	HasTwoFactorToken bool `json:"hasTwoFactorToken"`
+	HasLdapPassword   bool `json:"hasLdapPassword"`
+	HasApiToken       bool `json:"hasApiToken"`
+	HasWarpSecret     bool `json:"hasWarpSecret"`
+	HasNordSecret     bool `json:"hasNordSecret"`
 }
 
+// CheckValid validates all settings in the AllSetting struct, checking IP addresses, ports, SSL certificates, and other configuration values.
 func pathHasForbiddenChar(s string) bool {
 	for _, r := range s {
 		if r == '\\' || r == ' ' || r < 0x20 || r == 0x7f {
@@ -285,70 +142,7 @@ func pathHasForbiddenChar(s string) bool {
 	return false
 }
 
-// CheckNetipAddrOrPrefixList mirrors parseIpLimitAllowlist exactly: net and netip
-// disagree (net accepts "/024", netip does not), so save and scan must share rules.
-func CheckNetipAddrOrPrefixList(list, message string) error {
-	for entry := range strings.SplitSeq(list, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		if _, err := netip.ParseAddr(entry); err == nil {
-			continue
-		}
-		if _, err := netip.ParsePrefix(entry); err != nil {
-			return common.NewError(message, entry)
-		}
-	}
-	return nil
-}
-
-// checkIPOrCIDRList rejects the first comma-separated entry that is neither a
-// bare address nor a CIDR, naming it with the caller's message.
-func checkIPOrCIDRList(list, message string) error {
-	for entry := range strings.SplitSeq(list, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		if ip := net.ParseIP(entry); ip != nil {
-			continue
-		}
-		if _, _, err := net.ParseCIDR(entry); err != nil {
-			return common.NewError(message, entry)
-		}
-	}
-	return nil
-}
-
-// normalizeDomain stores the domain in the form the Host header is compared in;
-// a scheme, port, path or inner space could never match, so it is refused.
-func normalizeDomain(name, value string) (string, error) {
-	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
-	if domain == "" || net.ParseIP(domain) != nil {
-		return domain, nil
-	}
-	if strings.ContainsAny(domain, ":/@[]?#\\") || strings.IndexFunc(domain, unicode.IsSpace) >= 0 {
-		return "", common.NewErrorf("%s must be a bare host name without scheme, port or path: %s", name, value)
-	}
-	return domain, nil
-}
-
 func (s *AllSetting) CheckValid() error {
-	for _, d := range []struct {
-		name  string
-		value *string
-	}{
-		{"web domain", &s.WebDomain},
-		{"subscription domain", &s.SubDomain},
-	} {
-		domain, err := normalizeDomain(d.name, *d.value)
-		if err != nil {
-			return err
-		}
-		*d.value = domain
-	}
-
 	if s.WebListen != "" {
 		ip := net.ParseIP(s.WebListen)
 		if ip == nil {
@@ -371,7 +165,7 @@ func (s *AllSetting) CheckValid() error {
 		return common.NewError("Sub port is not a valid port:", s.SubPort)
 	}
 
-	if (s.SubPort == s.WebPort) && listenAddressesConflict(s.WebListen, s.SubListen) {
+	if (s.SubPort == s.WebPort) && (s.WebListen == s.SubListen) {
 		return common.NewError("Sub and Web could not use same ip:port, ", s.SubListen, ":", s.SubPort, " & ", s.WebListen, ":", s.WebPort)
 	}
 
@@ -429,38 +223,18 @@ func (s *AllSetting) CheckValid() error {
 	if !strings.HasSuffix(s.SubClashPath, "/") {
 		s.SubClashPath += "/"
 	}
-	if err := s.checkSubPathsRoutable(); err != nil {
-		return err
-	}
 
-	for _, sched := range []struct{ name, spec string }{
-		{"tgRunTime", s.TgRunTime},
-		{"discordRunTime", s.DiscordRunTime},
-		{"ldapSyncCron", s.LdapSyncCron},
-	} {
-		if strings.TrimSpace(sched.spec) == "" {
+	for cidr := range strings.SplitSeq(s.TrustedProxyCIDRs, ",") {
+		cidr = strings.TrimSpace(cidr)
+		if cidr == "" {
 			continue
 		}
-		if _, err := cronspec.Parse(sched.spec); err != nil {
-			return common.NewError(sched.name+":", err)
+		if ip := net.ParseIP(cidr); ip != nil {
+			continue
 		}
-	}
-
-	if err := checkPublicIPOverride(s.PublicIpv4Override, true); err != nil {
-		return err
-	}
-	if err := checkPublicIPOverride(s.PublicIpv6Override, false); err != nil {
-		return err
-	}
-
-	if err := checkIPOrCIDRList(s.TrustedProxyCIDRs, "trusted proxy CIDR is not valid:"); err != nil {
-		return err
-	}
-
-	// Rejected here rather than skipped at scan time: a typo in an allowlist
-	// entry silently leaves the address unprotected until a trusted network gets banned.
-	if err := CheckNetipAddrOrPrefixList(s.IpLimitAllowlist, "IP limit allowlist entry is not valid:"); err != nil {
-		return err
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return common.NewError("trusted proxy CIDR is not valid:", cidr)
+		}
 	}
 
 	_, err := time.LoadLocation(s.TimeLocation)
@@ -468,120 +242,5 @@ func (s *AllSetting) CheckValid() error {
 		return common.NewError("time location not exist:", s.TimeLocation)
 	}
 
-	if s.SmtpFrom != "" {
-		if _, err := mail.ParseAddress(s.SmtpFrom); err != nil {
-			return common.NewError("SMTP from address is not valid:", s.SmtpFrom)
-		}
-	}
-
 	return nil
-}
-
-// checkPublicIPOverride accepts an empty value or a bare address of the
-// family; the override is shown on the overview and used in backup filenames.
-func checkPublicIPOverride(value string, wantV4 bool) error {
-	if value == "" {
-		return nil
-	}
-	ip, err := netip.ParseAddr(value)
-	if err != nil || ip.Zone() != "" || ip.Is4() != wantV4 || ip.Is4In6() {
-		family := "IPv6"
-		if wantV4 {
-			family = "IPv4"
-		}
-		return common.NewErrorf("public %s override is not a valid %s address: %s", family, family, value)
-	}
-	return nil
-}
-
-// listenAddressesConflict reports whether two listen addresses on the same port
-// would collide at bind time. A wildcard listen ("", "0.0.0.0", "::") overlaps
-// every address, so it conflicts with anything on that port; two specific
-// addresses conflict only when identical.
-func listenAddressesConflict(a, b string) bool {
-	if a == b {
-		return true
-	}
-	return isWildcardListen(a) || isWildcardListen(b)
-}
-
-func isWildcardListen(listen string) bool {
-	if listen == "" {
-		return true
-	}
-	if ip := net.ParseIP(listen); ip != nil {
-		return ip.IsUnspecified()
-	}
-	return false
-}
-
-type HostGroup struct {
-	GroupId    string   `json:"groupId"`
-	InboundIds []int    `json:"inboundIds" validate:"required,min=1"`
-	Hosts      []string `json:"hosts" validate:"omitempty"`
-
-	SortOrder              int      `json:"sortOrder"`
-	Remark                 string   `json:"remark" validate:"required,max=256"`
-	ServerDescription      string   `json:"serverDescription" validate:"omitempty,max=64"`
-	IsDisabled             bool     `json:"isDisabled"`
-	IsHidden               bool     `json:"isHidden"`
-	Tags                   []string `json:"tags"`
-	Port                   int      `json:"port" validate:"gte=0,lte=65535"`
-	Security               string   `json:"security" validate:"omitempty,oneof=same tls none reality"`
-	Sni                    string   `json:"sni"`
-	Snis                   []string `json:"snis"`
-	SniSharedRandom        bool     `json:"sniSharedRandom"`
-	HostHeader             string   `json:"hostHeader"`
-	Path                   string   `json:"path"`
-	Alpn                   []string `json:"alpn"`
-	Fingerprint            string   `json:"fingerprint"`
-	CipherSuites           string   `json:"cipherSuites"`
-	OverrideSniFromAddress bool     `json:"overrideSniFromAddress"`
-	KeepSniBlank           bool     `json:"keepSniBlank"`
-	PinnedPeerCertSha256   []string `json:"pinnedPeerCertSha256"`
-	VerifyPeerCertByName   string   `json:"verifyPeerCertByName"`
-	AllowInsecure          bool     `json:"allowInsecure"`
-	EchConfigList          string   `json:"echConfigList"`
-	MuxParams              string   `json:"muxParams"`
-	SockoptParams          string   `json:"sockoptParams"`
-	FinalMask              string   `json:"finalMask"`
-	VlessRoute             string   `json:"vlessRoute"`
-	ExcludeFromSubTypes    []string `json:"excludeFromSubTypes"`
-	NodeGuids              []string `json:"nodeGuids"`
-	MihomoIpVersion        string   `json:"mihomoIpVersion" validate:"omitempty,oneof=dual ipv4 ipv6 ipv4-prefer ipv6-prefer"`
-	MihomoX25519           bool     `json:"mihomoX25519"`
-	ShuffleHost            bool     `json:"shuffleHost"`
-	RandomCount            int      `json:"randomCount" validate:"omitempty,min=1,max=100"`
-}
-
-// checkSubPathsRoutable refuses served subscription paths Gin would panic on at startup:
-// two formats on one path, or a path at or under a static asset catch-all.
-func (s *AllSetting) checkSubPathsRoutable() error {
-	if !s.SubEnable {
-		return nil
-	}
-	served := []struct{ name, path string }{{"subscription path", s.SubPath}}
-	if s.SubJsonEnable {
-		served = append(served, struct{ name, path string }{"subscription JSON path", s.SubJsonPath})
-	}
-	if s.SubClashEnable {
-		served = append(served, struct{ name, path string }{"subscription Clash path", s.SubClashPath})
-	}
-	subAssets := strings.Trim(strings.Trim(s.SubPath, "/")+"/assets", "/") // sub.go mounts assets here too
-	for i, p := range served {
-		trimmed := strings.Trim(p.path, "/")
-		if underPath(trimmed, "assets") || underPath(trimmed, subAssets) {
-			return common.NewErrorf("%s %s is reserved for the subscription page's assets", p.name, p.path)
-		}
-		for _, other := range served[:i] {
-			if strings.Trim(p.path, "/") == strings.Trim(other.path, "/") {
-				return common.NewErrorf("%s and %s are both %s; each subscription format needs its own path", other.name, p.name, p.path)
-			}
-		}
-	}
-	return nil
-}
-
-func underPath(path, mount string) bool {
-	return path == mount || strings.HasPrefix(path, mount+"/")
 }

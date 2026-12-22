@@ -12,9 +12,8 @@
   },
   "inbounds": [
     {
-      "listen": "127.0.0.1",
       "port": 10808,
-      "protocol": "socks",
+      "protocol": "mixed",
       "settings": {
         "auth": "noauth",
         "udp": true,
@@ -32,7 +31,6 @@
       "tag": "mixed"
     },
     {
-      "listen": "127.0.0.1",
       "port": 10809,
       "protocol": "http",
       "settings": {
@@ -49,7 +47,9 @@
       "tag": "direct",
       "protocol": "freedom",
       "settings": {
-        "redirect": ""
+        "domainStrategy": "AsIs",
+        "redirect": "",
+        "noises": []
       }
     },
     {

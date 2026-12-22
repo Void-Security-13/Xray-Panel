@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Dropdown, Tag, Tooltip, Switch } from 'antd';
+import { Button, Dropdown, Tag, Tooltip } from 'antd';
 import {
   MoreOutlined,
   EditOutlined,
@@ -13,14 +13,7 @@ import {
 } from '@ant-design/icons';
 
 import { useInboundOptions } from '@/api/queries/useInboundOptions';
-import {
-  buildRemarkByTag,
-  chipPreview,
-  inboundTagChipPreview,
-  inboundTagsDisplayTitle,
-  isApiRule,
-  ruleCriteriaChips,
-} from './helpers';
+import { buildRemarkByTag, chipPreview, inboundTagChipPreview, inboundTagsDisplayTitle, ruleCriteriaChips } from './helpers';
 import type { RuleRow } from './types';
 
 interface RuleCardListProps {
@@ -32,7 +25,6 @@ interface RuleCardListProps {
   moveUp: (idx: number) => void;
   moveDown: (idx: number) => void;
   confirmDelete: (idx: number) => void;
-  toggleRule: (idx: number, enabled: boolean) => void;
 }
 
 export default function RuleCardList({
@@ -44,7 +36,6 @@ export default function RuleCardList({
   moveUp,
   moveDown,
   confirmDelete,
-  toggleRule,
 }: RuleCardListProps) {
   const { t } = useTranslation();
   const { data: inboundOptions } = useInboundOptions();
@@ -58,18 +49,13 @@ export default function RuleCardList({
           <div
             key={rule.key}
             className={`rule-card ${draggedIndex === index ? 'row-dragging' : ''} ${
-              dropTargetIndex === index && draggedIndex != null && index < draggedIndex
-                ? 'drop-before'
-                : ''
-            } ${dropTargetIndex === index && draggedIndex != null && index > draggedIndex ? 'drop-after' : ''} ${
-              rule.enabled === false ? 'rule-disabled' : ''
-            }`}
+              dropTargetIndex === index && draggedIndex != null && index < draggedIndex ? 'drop-before' : ''
+            } ${dropTargetIndex === index && draggedIndex != null && index > draggedIndex ? 'drop-after' : ''}`}
             data-row-key={index}
           >
             <div className="rule-card-head">
               <HolderOutlined
                 className="drag-handle"
-                aria-hidden="true"
                 onPointerDown={(ev) => onHandlePointerDown(index, ev)}
               />
               <span className="rule-number">#{index + 1}</span>
@@ -77,63 +63,15 @@ export default function RuleCardList({
                 trigger={['click']}
                 menu={{
                   items: [
-                    {
-                      key: 'edit',
-                      label: (
-                        <>
-                          <EditOutlined aria-hidden /> {t('edit')}
-                        </>
-                      ),
-                      onClick: () => openEdit(index),
-                    },
-                    {
-                      key: 'up',
-                      label: (
-                        <>
-                          <ArrowUpOutlined aria-hidden /> {t('pages.inbounds.form.moveUp')}
-                        </>
-                      ),
-                      disabled: index === 0,
-                      onClick: () => moveUp(index),
-                    },
-                    {
-                      key: 'down',
-                      label: (
-                        <>
-                          <ArrowDownOutlined aria-hidden /> {t('pages.inbounds.form.moveDown')}
-                        </>
-                      ),
-                      disabled: index === rows.length - 1,
-                      onClick: () => moveDown(index),
-                    },
-                    {
-                      key: 'del',
-                      danger: true,
-                      label: (
-                        <>
-                          <DeleteOutlined aria-hidden /> {t('delete')}
-                        </>
-                      ),
-                      onClick: () => confirmDelete(index),
-                    },
+                    { key: 'edit', label: <><EditOutlined /> {t('edit')}</>, onClick: () => openEdit(index) },
+                    { key: 'up', label: <ArrowUpOutlined />, disabled: index === 0, onClick: () => moveUp(index) },
+                    { key: 'down', label: <ArrowDownOutlined />, disabled: index === rows.length - 1, onClick: () => moveDown(index) },
+                    { key: 'del', danger: true, label: <><DeleteOutlined /> {t('delete')}</>, onClick: () => confirmDelete(index) },
                   ],
                 }}
               >
-                <Button
-                  shape="circle"
-                  size="small"
-                  icon={<MoreOutlined aria-hidden />}
-                  aria-label={t('more')}
-                />
+                <Button shape="circle" size="small" icon={<MoreOutlined />} />
               </Dropdown>
-              <Switch
-                size="small"
-                aria-label={t('enable')}
-                checked={rule.enabled !== false}
-                onChange={(checked) => toggleRule(index, checked)}
-                disabled={isApiRule(rule)}
-                style={{ marginLeft: 8 }}
-              />
             </div>
 
             <div className="rule-flow">
@@ -152,15 +90,15 @@ export default function RuleCardList({
               <span className="flow-arrow">→</span>
               <div className="flow-side flow-side-target">
                 <span className="flow-label">
-                  {rule.balancerTag ? t('pages.xray.rules.balancer') : t('pages.xray.Outbounds')}
+                  {rule.balancerTag ? t('pages.xray.balancer') || 'Balancer' : t('pages.xray.Outbounds')}
                 </span>
                 {rule.outboundTag ? (
                   <Tag color="green" className="flow-tag">
-                    <ExportOutlined aria-hidden="true" /> {rule.outboundTag}
+                    <ExportOutlined /> {rule.outboundTag}
                   </Tag>
                 ) : rule.balancerTag ? (
                   <Tag color="purple" className="flow-tag">
-                    <ClusterOutlined aria-hidden="true" /> {rule.balancerTag}
+                    <ClusterOutlined /> {rule.balancerTag}
                   </Tag>
                 ) : (
                   <span className="criterion-empty">—</span>
@@ -179,13 +117,6 @@ export default function RuleCardList({
                   </Tooltip>
                 ))}
               </div>
-            )}
-            {rule.comment && (
-              <Tooltip title={rule.comment}>
-                <div className="rule-comment">
-                  <span className="rule-comment-text">{rule.comment}</span>
-                </div>
-              </Tooltip>
             )}
           </div>
         ))
