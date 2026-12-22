@@ -137,8 +137,7 @@ async function loadFactors() {
     const box = el('div');
     const input = el('input');
     input.type = 'number';
-    input.min = 0.1;
-    input.max = 10;
+    input.min = 0.01;
     input.step = 'any';
     input.value = i.percent / 100;
     const save = el('button', 'ذخیره‌ی ضریب');
