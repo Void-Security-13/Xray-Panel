@@ -29,6 +29,7 @@ label{display:block;margin:6px 0}
 <input id="quota" type="number" min="0" step="any" placeholder="حجم به گیگ (۰ = نامحدود)">
 <input id="days" type="number" min="0" step="1" placeholder="اعتبار به روز (۰ = بدون انقضا)">
 <label><input id="enable" type="checkbox" checked>فعال</label>
+<label><input id="resetUsage" type="checkbox">صفر کردن مصرف (تمدید)</label>
 <b>اینباندهای مجاز</b>
 <div id="inbounds"></div>
 <button>ذخیره</button>
@@ -101,7 +102,8 @@ async function load() {
       reset();
       load();
     });
-    card.append(el('p', r.username + (r.enable ? '' : ' (غیرفعال)')), change, ' ', remove);
+    const usage = 'مصرف: ' + (r.usedBytes / GB).toFixed(2) + ' / ' + (r.quotaBytes ? (r.quotaBytes / GB).toFixed(1) + ' GB' : 'نامحدود');
+    card.append(el('p', r.username + (r.enable ? '' : ' (غیرفعال)')), el('p', usage), change, ' ', remove);
     return card;
   }));
 }
@@ -114,6 +116,7 @@ $('form').addEventListener('submit', async (event) => {
     username: $('username').value.trim(),
     password: $('password').value,
     enable: $('enable').checked,
+    resetUsage: $('resetUsage').checked,
     quotaBytes: Math.round(Number($('quota').value) * GB),
     expiryMs: Math.round(expiryMs),
     allowedInbounds: [...$('inbounds').querySelectorAll('input:checked')].map((b) => Number(b.value)),
