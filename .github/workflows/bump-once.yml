@@ -1,0 +1,24 @@
+name: Audit fix (temporary)
+
+on:
+  push:
+    branches: [v3.3.1-void]
+    paths: [.github/workflows/bump-once.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          (cd frontend && npm audit fix --package-lock-only && npm audit --audit-level=high)
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git commit -m "chore(deps): npm audit fix" frontend/package-lock.json
+          git push
