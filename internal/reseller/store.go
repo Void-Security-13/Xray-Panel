@@ -31,6 +31,7 @@ type Input struct {
 	QuotaBytes      int64  `json:"quotaBytes"`
 	ExpiryMs        int64  `json:"expiryMs"`
 	AllowedInbounds []int  `json:"allowedInbounds"`
+	ResetUsage      bool   `json:"resetUsage"`
 }
 
 func (in Input) validate() error {
@@ -116,10 +117,22 @@ func Update(id int, in Input) error {
 	}
 	row.Username, row.Enable = in.Username, in.Enable
 	row.QuotaBytes, row.ExpiryMs, row.AllowedInbounds = in.QuotaBytes, in.ExpiryMs, in.AllowedInbounds
-	return database.GetDB().Save(row).Error
+	// The usage job owns used_bytes; saving the row must not overwrite it.
+	if err := database.GetDB().Omit("UsedBytes").Save(row).Error; err != nil {
+		return err
+	}
+	if !in.ResetUsage {
+		return nil
+	}
+	return database.GetDB().Model(&model.Reseller{}).Where("id = ?", id).Update("used_bytes", 0).Error
 }
 
+// Delete removes the account. The caller switches its clients off first; they
+// stay in the panel for the administrator.
 func Delete(id int) error {
+	if err := database.GetDB().Where("reseller_id = ?", id).Delete(&model.ResellerClient{}).Error; err != nil {
+		return err
+	}
 	return database.GetDB().Delete(&model.Reseller{}, id).Error
 }
 
@@ -142,3 +155,6 @@ func Authenticate(username, password string) (*model.Reseller, error) {
 func AccountOf(r *model.Reseller) Account {
 	return Account{QuotaBytes: r.QuotaBytes, UsedBytes: r.UsedBytes, ExpiryMs: r.ExpiryMs, AllowedInbounds: r.AllowedInbounds}
 }
+
+// ValidName reports whether a name is acceptable for an account or a client.
+func ValidName(name string) bool { return usernamePattern.MatchString(name) }

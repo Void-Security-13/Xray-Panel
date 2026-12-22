@@ -35,13 +35,19 @@ func NewResellerController(g *gin.RouterGroup) {
 	r.POST("/logout", csrf, resellerLogout)
 	r.GET("/me", resellerMe)
 
+	clients := &resellerClients{}
+	r.GET("/clients", clients.list)
+	r.GET("/clients/links/:id", clients.links)
+	r.POST("/clients/add", limit, csrf, clients.add)
+	r.POST("/clients/del/:id", csrf, clients.del)
+
 	base := &BaseController{}
 	r.GET("/admin", base.checkLogin, func(c *gin.Context) { servePage(c, resellerAdminPage) })
 	admin := r.Group("/admin/api", base.checkLogin, csrf)
 	admin.GET("/list", resellerList)
 	admin.POST("/add", limit, resellerAdd)
 	admin.POST("/update/:id", limit, resellerUpdate)
-	admin.POST("/del/:id", resellerDelete)
+	admin.POST("/del/:id", clients.deleteReseller)
 }
 
 func servePage(c *gin.Context, page string) {
@@ -158,14 +164,6 @@ func resellerUpdate(c *gin.Context) {
 	}
 	if err == nil {
 		err = reseller.Update(id, in)
-	}
-	reply(c, nil, err)
-}
-
-func resellerDelete(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err == nil {
-		err = reseller.Delete(id)
 	}
 	reply(c, nil, err)
 }
