@@ -108,6 +108,7 @@ func allModels() []any {
 		&model.MasterRouting{},
 		&model.Reseller{},
 		&model.ResellerClient{},
+		&model.InboundMultiplier{},
 	}
 }
 

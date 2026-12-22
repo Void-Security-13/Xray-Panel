@@ -1384,6 +1384,8 @@ func (x *XrayAPI) addUserWithReplace(Protocol string, inboundTag string, user ma
 		return err
 	}
 
+	userEmail = aliasFor(inboundTag, userEmail)
+
 	account, err := buildUserAccount(Protocol, user)
 	if err != nil {
 		return err
@@ -1540,7 +1542,7 @@ func (x *XrayAPI) removeUser(ctx context.Context, inboundTag, email string) erro
 	}
 	client := *x.HandlerServiceClient
 
-	op := &command.RemoveUserOperation{Email: email}
+	op := &command.RemoveUserOperation{Email: aliasFor(inboundTag, email)}
 	req := &command.AlterInboundRequest{
 		Tag:       inboundTag,
 		Operation: serial.ToTypedMessage(op),
@@ -1771,6 +1773,7 @@ func (x *XrayAPI) GetOnlineUsers() ([]OnlineUser, error) {
 	}
 
 	users := make([]OnlineUser, 0, len(resp.GetUsers()))
+	position := make(map[string]int, len(resp.GetUsers()))
 	for _, u := range resp.GetUsers() {
 		if u == nil || u.GetEmail() == "" {
 			continue
@@ -1782,7 +1785,13 @@ func (x *XrayAPI) GetOnlineUsers() ([]OnlineUser, error) {
 			}
 			ips = append(ips, OnlineIP{IP: entry.GetIp(), LastSeen: entry.GetLastSeen()})
 		}
-		users = append(users, OnlineUser{Email: u.GetEmail(), IPs: ips})
+		email := BaseEmail(u.GetEmail())
+		if i, seen := position[email]; seen {
+			users[i].IPs = append(users[i].IPs, ips...)
+			continue
+		}
+		position[email] = len(users)
+		users = append(users, OnlineUser{Email: email, IPs: ips})
 	}
 	return users, nil
 }
@@ -1825,7 +1834,8 @@ func processTraffic(matches []string, value int64, trafficMap map[string]*Traffi
 
 // processClientTraffic updates clientTrafficMap with upload/download values for a client email.
 func processClientTraffic(matches []string, value int64, clientTrafficMap map[string]*ClientTraffic) {
-	email := matches[1]
+	email, percent := SplitAlias(matches[1])
+	value = value * int64(percent) / 100
 	isDown := matches[2] == "downlink"
 
 	traffic, ok := clientTrafficMap[email]
@@ -1835,9 +1845,9 @@ func processClientTraffic(matches []string, value int64, clientTrafficMap map[st
 	}
 
 	if isDown {
-		traffic.Down = value
+		traffic.Down += value
 	} else {
-		traffic.Up = value
+		traffic.Up += value
 	}
 }
 

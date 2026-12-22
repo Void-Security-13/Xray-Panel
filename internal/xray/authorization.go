@@ -91,7 +91,7 @@ func handlerAuthorization(inbound *InboundConfig) inboundAuthorization {
 		for _, entry := range entries {
 			if key, ok := userAuthorizationKey(inbound.Protocol, entry); ok {
 				email, _ := entry["email"].(string)
-				users.add(email, key)
+				users.add(BaseEmail(email), key)
 			}
 		}
 	}
@@ -259,6 +259,7 @@ func (p *Process) adjustAuthorizationGrantsLocked(delta int) {
 // confirmed removal can take a grant out of the live inventory.
 func (p *Process) RecordServedUser(tag, protocol string, user map[string]any) {
 	email, _ := user["email"].(string)
+	email = BaseEmail(email)
 	if p == nil || tag == "" || email == "" {
 		return
 	}
@@ -281,6 +282,7 @@ func (p *Process) bumpAuthorizationRevision(users inboundAuthorization, email st
 // ConfirmUserRemoval returns a completion callback for a successful RPC.
 // Keep a grant if an overlapping add produced newer evidence for the email.
 func (p *Process) ConfirmUserRemoval(tag, email string) func() {
+	email = BaseEmail(email)
 	if p == nil || tag == "" || email == "" {
 		return func() {}
 	}

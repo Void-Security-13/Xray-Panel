@@ -645,7 +645,7 @@ func (p *Process) DropInboundUsers(removed map[string]map[string]struct{}) bool 
 				if json.Unmarshal(client, &address) != nil {
 					return false
 				}
-				_, remove := emails[address.Email]
+				_, remove := emails[BaseEmail(address.Email)]
 				return remove
 			})
 			if len(clients) == count {

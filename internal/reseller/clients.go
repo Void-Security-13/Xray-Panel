@@ -151,9 +151,8 @@ func Settle() error {
 	})
 }
 
-// Plan names the clients to switch off, because their reseller may not serve
-// them, and the ones to switch back on after a renewal. Only clients that this
-// package switched off are ever switched on.
+// Plan names the clients to switch off and, after a renewal, to switch back on;
+// only clients this package switched off are ever switched on.
 func Plan(at time.Time) (disable, enable []string, err error) {
 	rows, err := List()
 	if err != nil {

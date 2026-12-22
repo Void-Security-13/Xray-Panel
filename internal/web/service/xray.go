@@ -1046,6 +1046,14 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 	if excludedClients > 0 {
 		logger.Infof("Xray config generated: excluded %d disabled client entries across %d inbounds", excludedClients, excludedInbounds)
 	}
+	// Last, so everything above still sees the real client names.
+	percents, err := multiplierTags(db)
+	if err != nil {
+		return nil, err
+	}
+	if err := xrayConfig.ApplyMultipliers(percents); err != nil {
+		return nil, err
+	}
 	return xrayConfig, nil
 }
 
