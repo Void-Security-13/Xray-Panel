@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Void Security 13</title>
+<style>
+body{margin:0;padding:16px;background:#050505;color:#eee;font-family:system-ui,sans-serif}
+main{max-width:520px;margin:auto}
+h1{color:#e11d2e;font-size:20px}
+.card{background:#111;border:1px solid #5a0f16;border-radius:10px;padding:14px;margin-bottom:12px}
+input{box-sizing:border-box;width:100%;padding:10px;margin:6px 0;background:#000;color:#eee;border:1px solid #5a0f16;border-radius:8px}
+input[type=checkbox]{width:auto;margin-inline-end:8px}
+button{padding:10px 16px;margin:4px 0;background:#b3121f;color:#fff;border:0;border-radius:8px}
+label{display:block;margin:6px 0}
+#msg{color:#ff6b75;min-height:1.4em}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>مدیریت نماینده‌ها</h1>
+<p><a href="../panel/" style="color:#ff6b75">برگشت به پنل</a></p>
+<div id="msg"></div>
+<form id="form" class="card">
+<b id="title">نماینده‌ی جدید</b>
+<input id="username" placeholder="نام کاربری" dir="ltr" required autocomplete="off">
+<input id="password" type="password" placeholder="رمز (حداقل ۸ حرف)" dir="ltr" autocomplete="new-password">
+<input id="quota" type="number" min="0" step="any" placeholder="حجم به گیگ (۰ = نامحدود)">
+<input id="days" type="number" min="0" step="1" placeholder="اعتبار به روز (۰ = بدون انقضا)">
+<label><input id="enable" type="checkbox" checked>فعال</label>
+<b>اینباندهای مجاز</b>
+<div id="inbounds"></div>
+<button>ذخیره</button>
+<button type="button" id="cancel" hidden>انصراف</button>
+</form>
+<div id="list"></div>
+</main>
+<script nonce="__NONCE__">
+
+const $ = (id) => document.getElementById(id);
+const GB = 1024 ** 3;
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+async function post(url, body) {
+  const token = (await (await fetch('../csrf-token', {cache: 'no-store'})).json()).obj;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) return {success: false, msg: 'خطا ' + res.status};
+  return res.json();
+}
+
+let editing = null;
+function reset() {
+  editing = null;
+  $('form').reset();
+  $('title').textContent = 'نماینده‌ی جدید';
+  $('days').placeholder = 'اعتبار به روز (۰ = بدون انقضا)';
+  $('cancel').hidden = true;
+}
+function edit(r) {
+  editing = r;
+  $('title').textContent = 'ویرایش ' + r.username;
+  $('username').value = r.username;
+  $('password').value = '';
+  $('quota').value = r.quotaBytes ? r.quotaBytes / GB : 0;
+  $('days').value = '';
+  $('days').placeholder = 'خالی = بدون تغییر انقضا';
+  $('enable').checked = r.enable;
+  for (const box of $('inbounds').querySelectorAll('input')) box.checked = r.allowedInbounds.includes(Number(box.value));
+  $('cancel').hidden = false;
+  window.scrollTo(0, 0);
+}
+async function load() {
+  const res = await fetch('admin/api/list', {cache: 'no-store'});
+  if (!res.ok) { $('msg').textContent = 'اول وارد پنل ادمین شو'; return; }
+  const {resellers, inbounds} = (await res.json()).obj;
+  $('inbounds').replaceChildren(...inbounds.map((i) => {
+    const label = el('label');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.value = i.id;
+    label.append(box, (i.remark || 'inbound') + ' : ' + i.port);
+    return label;
+  }));
+  $('list').replaceChildren(...resellers.map((r) => {
+    const card = el('div', undefined, 'card');
+    const change = el('button', 'ویرایش');
+    const remove = el('button', 'حذف');
+    change.addEventListener('click', () => edit(r));
+    remove.addEventListener('click', async () => {
+      if (!confirm('حذف ' + r.username + '؟')) return;
+      await post('admin/api/del/' + r.id);
+      reset();
+      load();
+    });
+    card.append(el('p', r.username + (r.enable ? '' : ' (غیرفعال)')), change, ' ', remove);
+    return card;
+  }));
+}
+$('form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const days = $('days').value;
+  let expiryMs = editing ? editing.expiryMs : 0;
+  if (days !== '') expiryMs = Number(days) > 0 ? Date.now() + Number(days) * 86400000 : 0;
+  const res = await post(editing ? 'admin/api/update/' + editing.id : 'admin/api/add', {
+    username: $('username').value.trim(),
+    password: $('password').value,
+    enable: $('enable').checked,
+    quotaBytes: Math.round(Number($('quota').value) * GB),
+    expiryMs: Math.round(expiryMs),
+    allowedInbounds: [...$('inbounds').querySelectorAll('input:checked')].map((b) => Number(b.value)),
+  });
+  $('msg').textContent = res.success ? 'ذخیره شد' : res.msg;
+  if (res.success) { reset(); load(); }
+});
+$('cancel').addEventListener('click', reset);
+load();
+</script>
+</body>
+</html>
