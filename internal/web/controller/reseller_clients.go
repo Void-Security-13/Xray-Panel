@@ -189,3 +189,19 @@ func (a *resellerClients) deleteReseller(c *gin.Context) {
 	}
 	reply(c, nil, reseller.Delete(id))
 }
+
+// The core must restart to rename the users of a changed inbound.
+func (a *resellerClients) setMultiplier(c *gin.Context) {
+	var form struct {
+		InboundId int `json:"inboundId"`
+		Percent   int `json:"percent"`
+	}
+	err := c.ShouldBindJSON(&form)
+	if err == nil {
+		err = service.SetInboundMultiplier(form.InboundId, form.Percent)
+	}
+	if err == nil {
+		err = a.xrayService.RestartXray(true)
+	}
+	reply(c, nil, err)
+}

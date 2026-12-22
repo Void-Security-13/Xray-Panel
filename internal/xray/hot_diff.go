@@ -308,7 +308,7 @@ func addInboundClientEmails(dst map[string]struct{}, inbound *InboundConfig) {
 	}
 	for _, client := range settings.Clients {
 		if client.Email != "" {
-			dst[client.Email] = struct{}{}
+			dst[BaseEmail(client.Email)] = struct{}{}
 		}
 	}
 }

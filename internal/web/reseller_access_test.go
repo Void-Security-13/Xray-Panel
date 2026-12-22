@@ -11,6 +11,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
 // A signed-in reseller must reach nothing that belongs to the administrator.
@@ -81,6 +82,27 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 	if got := call(http.MethodPost, "/reseller/clients/add", other, csrf.Obj).Body.String(); !strings.Contains(got, `"success":false`) {
 		t.Errorf("forbidden inbound accepted: %s", got)
 	}
+	if err := service.SetInboundMultiplier(inbound.Id, 200); err != nil {
+		t.Fatalf("set multiplier: %v", err)
+	}
+	cfg, err := (&service.XrayService{}).GetXrayConfig()
+	if err != nil {
+		t.Fatalf("xray config: %v", err)
+	}
+	served := false
+	for _, in := range cfg.InboundConfigs {
+		served = served || in.Tag == inbound.Tag && strings.Contains(string(in.Settings), `"bob~vx200"`)
+	}
+	if !served {
+		t.Errorf("generated config does not serve the alias")
+	}
+	if err := service.SetInboundMultiplier(inbound.Id, 100); err != nil {
+		t.Fatalf("reset multiplier: %v", err)
+	}
+	if _, err := (&service.XrayService{}).GetXrayConfig(); err != nil {
+		t.Fatalf("xray config: %v", err)
+	}
+
 	del := fmt.Sprintf("/reseller/clients/del/%d", owned[0].Id)
 	if got := call(http.MethodPost, del, "", csrf.Obj).Body.String(); !strings.Contains(got, `"success":true`) {
 		t.Fatalf("delete client: %s", got)
