@@ -20,6 +20,7 @@ import (
 
 // A signed-in reseller must reach nothing that belongs to the administrator.
 func TestResellerSessionHasNoAdminAccess(t *testing.T) {
+	t.Setenv("XUI_DEBUG", "true")
 	if err := database.InitDB(filepath.Join(t.TempDir(), "x-ui.db")); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +161,8 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 	if got := bearer(http.MethodPost, update, edit).Body.String(); !strings.Contains(got, `"success":true`) {
 		t.Fatalf("comment update: %s", got)
 	}
-	if got := bearer(http.MethodPost, fmt.Sprintf("/reseller/clients/reset/%d", mine[0].Id), "").Body.String(); !strings.Contains(got, `"success":true`) {
-		t.Fatalf("reset: %s", got)
+	if rec := bearer(http.MethodPost, fmt.Sprintf("/reseller/clients/reset/%d", mine[0].Id), ""); !strings.Contains(rec.Body.String(), `"success":true`) {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
 	}
 	noted, err := reseller.Clients(row.Id)
 	if err != nil || len(noted) != 1 || noted[0].Comment != "note" || noted[0].TotalBytes != 900 || noted[0].UsedBytes != 0 {
