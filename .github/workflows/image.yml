@@ -28,9 +28,15 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
-          push: true
+          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
           platforms: linux/amd64,linux/arm64
           tags: ghcr.io/void-security-13/xray-panel:3.3.1
           labels: org.opencontainers.image.source=https://github.com/Void-Security-13/Xray-Panel
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Report download size
+        run: |
+          image=ghcr.io/void-security-13/xray-panel
+          digest=$(docker buildx imagetools inspect --raw $image:3.3.1 | jq -r '.manifests[] | select(.platform.architecture=="amd64") | .digest')
+          docker buildx imagetools inspect --raw $image@$digest |
+            jq -r '"::notice title=amd64 layers (MB)::" + ([.layers[].size / 1048576 | floor | tostring] | join(" + ")) + " = " + ([.layers[].size] | add / 1048576 | floor | tostring)'

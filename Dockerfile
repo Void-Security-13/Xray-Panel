@@ -10,6 +10,16 @@ COPY internal/web/translation /src/internal/web/translation
 RUN npm run build
 
 # ========================================================
+# Stage: Xray core and geo files, apart from the panel so they download in parallel
+# ========================================================
+FROM golang:1.26-alpine AS core
+WORKDIR /app
+ARG TARGETARCH
+RUN apk --no-cache --update add curl unzip
+COPY DockerInit.sh ./
+RUN ./DockerInit.sh "$TARGETARCH" && mkdir geo && mv build/bin/*.dat geo/
+
+# ========================================================
 # Stage: Builder
 # ========================================================
 FROM golang:1.26-alpine AS builder
@@ -18,9 +28,7 @@ ARG TARGETARCH
 
 RUN apk --no-cache --update add \
   build-base \
-  gcc \
-  curl \
-  unzip
+  gcc
 
 COPY . .
 COPY --from=frontend /src/internal/web/dist ./internal/web/dist
@@ -28,7 +36,6 @@ COPY --from=frontend /src/internal/web/dist ./internal/web/dist
 ENV CGO_ENABLED=1
 ENV CGO_CFLAGS="-D_LARGEFILE64_SOURCE"
 RUN go build -ldflags "-w -s" -o build/x-ui main.go
-RUN ./DockerInit.sh "$TARGETARCH"
 
 # ========================================================
 # Stage: Final Image of 3x-ui
@@ -45,9 +52,12 @@ RUN apk add --no-cache --update \
   curl \
   openssl
 
-COPY --from=builder /app/build/ /app/
-COPY --from=builder /app/DockerEntrypoint.sh /app/
-COPY --from=builder /app/x-ui.sh /usr/bin/x-ui
+COPY --from=core /app/geo/ /app/bin/
+COPY --from=core /app/build/bin/ /app/bin/
+# Modes are set here: a later chmod would store every file a second time.
+COPY --from=builder --chmod=755 /app/build/x-ui /app/x-ui
+COPY --from=builder --chmod=755 /app/DockerEntrypoint.sh /app/
+COPY --from=builder --chmod=755 /app/x-ui.sh /usr/bin/x-ui
 COPY --from=builder /app/internal/web/translation /app/internal/web/translation
 
 
@@ -57,11 +67,6 @@ RUN rm -f /etc/fail2ban/jail.d/alpine-ssh.conf \
   && sed -i "s/^\[ssh\]$/&\nenabled = false/" /etc/fail2ban/jail.local \
   && sed -i "s/^\[sshd\]$/&\nenabled = false/" /etc/fail2ban/jail.local \
   && sed -i "s/#allowipv6 = auto/allowipv6 = auto/g" /etc/fail2ban/fail2ban.conf
-
-RUN chmod +x \
-  /app/DockerEntrypoint.sh \
-  /app/x-ui \
-  /usr/bin/x-ui
 
 ENV XUI_IN_DOCKER="true"
 ENV XUI_MAIN_FOLDER="/app"
