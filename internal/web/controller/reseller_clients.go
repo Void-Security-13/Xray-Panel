@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
@@ -15,6 +16,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
+
+// localized answers in the panel language, Persian when none is chosen.
+func localized(c *gin.Context, fa, en string) error {
+	if lang, err := c.Cookie("lang"); err == nil && !strings.HasPrefix(lang, "fa") {
+		return errors.New(en)
+	}
+	return errors.New(fa)
+}
 
 type resellerClients struct {
 	clientService  service.ClientService
@@ -64,16 +73,16 @@ func (a *resellerClients) add(c *gin.Context) {
 	account := reseller.AccountOf(row)
 	switch {
 	case !account.Active(time.Now()):
-		reply(c, nil, errors.New("اعتبار یا حجم نمایندگی تمام شده است"))
+		reply(c, nil, localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired"))
 		return
 	case !reseller.ValidName(form.Name):
-		reply(c, nil, errors.New("نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -"))
+		reply(c, nil, localized(c, "نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -", "user name: 3-32 characters, letters, digits, _ . -"))
 		return
 	case form.TotalBytes < 0 || form.Days < 0 || form.Days > 3650 || form.Devices < 0:
-		reply(c, nil, errors.New("عدد نامعتبر است"))
+		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
 		return
 	case !account.CanUse(form.Inbounds...):
-		reply(c, nil, errors.New("اینباند مجاز انتخاب کنید"))
+		reply(c, nil, localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound"))
 		return
 	}
 	var expiry int64
@@ -98,7 +107,7 @@ func (a *resellerClients) add(c *gin.Context) {
 	}
 	if err != nil || claimErr != nil {
 		logger.Warning("reseller client add:", errors.Join(err, claimErr))
-		reply(c, nil, errors.New("ساخته نشد؛ شاید این نام قبلا استفاده شده باشد"))
+		reply(c, nil, localized(c, "ساخته نشد؛ شاید این نام قبلا استفاده شده باشد", "not created; the name may already be in use"))
 		return
 	}
 	reply(c, nil, nil)

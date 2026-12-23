@@ -13,11 +13,11 @@ import (
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
 
 // bcrypt ignores everything after 72 bytes.
-const minPassword, maxPassword = 8, 72
+const maxPassword = 72
 
 var (
 	ErrUsername    = errors.New("username: 3-32 characters, letters, digits, _ . -")
-	ErrPassword    = errors.New("password: 8-72 characters")
+	ErrPassword    = errors.New("password: required, up to 72 characters")
 	ErrLimits      = errors.New("quota and expiry can not be negative")
 	ErrInbounds    = errors.New("choose at least one existing inbound")
 	ErrCredentials = errors.New("invalid credentials")
@@ -58,7 +58,7 @@ func (in Input) validate() error {
 }
 
 func hash(password string) (string, error) {
-	if len(password) < minPassword || len(password) > maxPassword {
+	if password == "" || len(password) > maxPassword {
 		return "", ErrPassword
 	}
 	return crypto.HashPasswordAsBcrypt(password)
