@@ -3,7 +3,7 @@ name: Publish image
 on:
   workflow_dispatch:
   push:
-    branches: [v1.0.0-void]
+    branches: [v3.3.1-void]
 
 permissions:
   contents: read
