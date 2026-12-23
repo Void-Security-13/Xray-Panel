@@ -1,7 +1,6 @@
 package controller
 
 import (
-	_ "embed"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,8 +17,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-//go:embed reseller_pages/login.html
-var resellerPage string
+func bearerToken(c *gin.Context) (string, bool) {
+	return strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+}
 
 // NewResellerController mounts the reseller pages. The admin routes accept a
 // panel session only, never an API token.
@@ -27,17 +27,28 @@ func NewResellerController(g *gin.RouterGroup) {
 	csrf := middleware.CSRFMiddleware()
 	limit := func(c *gin.Context) { c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10) }
 
+	// A bearer request is authenticated by its token alone, never by the
+	// cookie, so it needs no CSRF token.
+	csrfUnlessBearer := func(c *gin.Context) {
+		if _, ok := bearerToken(c); !ok {
+			csrf(c)
+		}
+	}
+
 	r := g.Group("/reseller")
-	r.GET("/", func(c *gin.Context) { servePage(c, resellerPage) })
+	r.GET("/", func(c *gin.Context) { serveDistPage(c, "reseller.html") })
 	r.POST("/login", limit, csrf, resellerLogin)
 	r.POST("/logout", csrf, resellerLogout)
 	r.GET("/me", resellerMe)
+	r.POST("/token", csrf, resellerNewToken)
+	r.POST("/token/revoke", csrf, resellerRevokeToken)
 
 	clients := &resellerClients{}
 	r.GET("/clients", clients.list)
 	r.GET("/clients/links/:id", clients.links)
-	r.POST("/clients/add", limit, csrf, clients.add)
-	r.POST("/clients/del/:id", csrf, clients.del)
+	r.POST("/clients/add", limit, csrfUnlessBearer, clients.add)
+	r.POST("/clients/update/:id", limit, csrfUnlessBearer, clients.update)
+	r.POST("/clients/del/:id", csrfUnlessBearer, clients.del)
 
 	base := &BaseController{}
 	r.GET("/admin", base.checkLogin, func(c *gin.Context) {
@@ -53,12 +64,6 @@ func NewResellerController(g *gin.RouterGroup) {
 	admin.POST("/add", limit, resellerAdd)
 	admin.POST("/update/:id", limit, resellerUpdate)
 	admin.POST("/del/:id", clients.deleteReseller)
-}
-
-func servePage(c *gin.Context, page string) {
-	c.Header("Cache-Control", "no-store")
-	body := strings.ReplaceAll(page, "__NONCE__", c.GetString("csp_nonce"))
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(body))
 }
 
 func reply(c *gin.Context, obj any, err error) {
@@ -101,6 +106,18 @@ func resellerLogout(c *gin.Context) {
 // currentReseller re-reads the row on every request, so disabling or deleting
 // an account takes effect at once.
 func currentReseller(c *gin.Context) *model.Reseller {
+	if token, ok := bearerToken(c); ok {
+		row, err := reseller.ByToken(token)
+		if err != nil {
+			return nil
+		}
+		return row
+	}
+	return sessionReseller(c)
+}
+
+// sessionReseller is the reseller signed in with a password, not with a token.
+func sessionReseller(c *gin.Context) *model.Reseller {
 	id, epoch, ok := session.Reseller(c)
 	if !ok {
 		return nil
@@ -138,7 +155,7 @@ func resellerMe(c *gin.Context) {
 			allowed = append(allowed, in)
 		}
 	}
-	reply(c, gin.H{"account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
+	reply(c, gin.H{"hasToken": row.TokenHash != "", "account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
 }
 
 func resellerList(c *gin.Context) {
@@ -171,4 +188,23 @@ func resellerUpdate(c *gin.Context) {
 		err = reseller.Update(id, in)
 	}
 	reply(c, nil, err)
+}
+
+func resellerNewToken(c *gin.Context) {
+	row := sessionReseller(c)
+	if row == nil {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	token, err := reseller.NewToken(row.Id)
+	reply(c, token, err)
+}
+
+func resellerRevokeToken(c *gin.Context) {
+	row := sessionReseller(c)
+	if row == nil {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	reply(c, nil, reseller.RevokeToken(row.Id))
 }

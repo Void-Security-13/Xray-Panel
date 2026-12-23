@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { DEVICE_LIMIT_ENABLED } from '@/lib/features';
 import { useTranslation } from 'react-i18next';
 import { Button, Divider, Modal, Popover, Tag, Tooltip, message } from 'antd';
 import { CopyOutlined, EyeOutlined, QrcodeOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -279,6 +280,8 @@ export default function ClientInfoModal({
                     )}
                   </td>
                 </tr>
+                {DEVICE_LIMIT_ENABLED && (
+                  <>
                 <tr>
                   <td>{t('pages.clients.ipLimit')}</td>
                   <td>{!client.limitIp ? <Tag>∞</Tag> : <Tag>{client.limitIp}</Tag>}</td>
@@ -291,6 +294,8 @@ export default function ClientInfoModal({
                     </Button>
                   </td>
                 </tr>
+                  </>
+                )}
                 <tr>
                   <td>{t('pages.inbounds.createdAt')}</td>
                   <td><Tag>{dateLabel(client.createdAt)}</Tag></td>

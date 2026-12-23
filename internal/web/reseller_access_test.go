@@ -124,10 +124,53 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 		t.Fatalf("delete client: %s", got)
 	}
 
+	// An API token reaches the reseller's own routes and nothing else.
+	var made struct {
+		Obj string `json:"obj"`
+	}
+	if err := json.Unmarshal(call(http.MethodPost, "/reseller/token", "", csrf.Obj).Body.Bytes(), &made); err != nil || made.Obj == "" {
+		t.Fatalf("new token: %q %v", made.Obj, err)
+	}
+	bearer := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+made.Obj)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+	add := fmt.Sprintf(`{"name":"carol","totalBytes":500,"days":1,"inbounds":[%d]}`, inbound.Id)
+	if got := bearer(http.MethodPost, "/reseller/clients/add", add).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("token add: %s", got)
+	}
+	mine, err := reseller.Clients(row.Id)
+	if err != nil || len(mine) != 1 {
+		t.Fatalf("owned = %+v, %v", mine, err)
+	}
+	update := fmt.Sprintf("/reseller/clients/update/%d", mine[0].Id)
+	if got := bearer(http.MethodPost, update, `{"totalBytes":900,"enable":false}`).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("token update: %s", got)
+	}
+	changed, err := reseller.Clients(row.Id)
+	if err != nil || len(changed) != 1 || changed[0].TotalBytes != 900 || changed[0].Enable || changed[0].ExpiryMs != mine[0].ExpiryMs {
+		t.Fatalf("updated = %+v, %v", changed, err)
+	}
+	for _, path := range []string{"/panel/api/inbounds/list", "/reseller/admin/api/list"} {
+		if code := bearer(http.MethodGet, path, "").Code; code == http.StatusOK {
+			t.Errorf("token reached %s", path)
+		}
+	}
+	if code := bearer(http.MethodPost, "/reseller/token", "").Code; code == http.StatusOK {
+		t.Errorf("a token must not mint a token")
+	}
+
 	if err := reseller.Update(row.Id, reseller.Input{Username: "seller1", AllowedInbounds: []int{inbound.Id}}); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	if code := call(http.MethodGet, "/reseller/me", "", "").Code; code != http.StatusUnauthorized {
 		t.Errorf("me after disable = %d, want 401", code)
+	}
+	if code := bearer(http.MethodGet, "/reseller/me", "").Code; code != http.StatusUnauthorized {
+		t.Errorf("token after disable = %d, want 401", code)
 	}
 }

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { DEVICE_LIMIT_ENABLED } from '@/lib/features';
 import { useTranslation } from 'react-i18next';
 import { Button, Divider, Modal, Space, Tabs, Tag, Tooltip } from 'antd';
 import { CopyOutlined, SyncOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design/icons';
@@ -316,10 +317,10 @@ export default function InboundInfoModal({
           {clientSettings?.comment && (
             <tr><td>{t('comment')}</td><td><Tag className="info-large-tag">{clientSettings.comment}</Tag></td></tr>
           )}
-          {ipLimitEnable && (
+          {DEVICE_LIMIT_ENABLED && ipLimitEnable && (
             <tr><td>{t('pages.inbounds.IPLimit')}</td><td><Tag>{clientSettings?.limitIp ?? 0}</Tag></td></tr>
           )}
-          {ipLimitEnable && (clientSettings?.limitIp ?? 0) > 0 && (
+          {DEVICE_LIMIT_ENABLED && ipLimitEnable && (clientSettings?.limitIp ?? 0) > 0 && (
             <tr>
               <td>{t('pages.inbounds.IPLimitlog')}</td>
               <td>

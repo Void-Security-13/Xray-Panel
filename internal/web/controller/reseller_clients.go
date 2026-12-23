@@ -111,6 +111,60 @@ func (a *resellerClients) add(c *gin.Context) {
 	reply(c, nil, nil)
 }
 
+func (a *resellerClients) update(c *gin.Context) {
+	row := a.signedIn(c)
+	if row == nil {
+		return
+	}
+	var form struct {
+		TotalBytes int64 `json:"totalBytes"`
+		// Days restarts the expiry from now; omitted keeps it, 0 removes it.
+		Days   *int `json:"days"`
+		Enable bool `json:"enable"`
+	}
+	id, err := strconv.Atoi(c.Param("id"))
+	if err == nil {
+		err = c.ShouldBindJSON(&form)
+	}
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	if form.TotalBytes < 0 || (form.Days != nil && (*form.Days < 0 || *form.Days > 3650)) {
+		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
+		return
+	}
+	account := reseller.AccountOf(row)
+	if form.Enable && !account.Active(time.Now()) {
+		reply(c, nil, localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired"))
+		return
+	}
+
+	reseller.Lock.Lock()
+	defer reseller.Lock.Unlock()
+	client, err := reseller.Owned(row.Id, id)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	record, err := a.clientService.GetRecordByEmail(nil, client.Email)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	updated := record.ToClient()
+	updated.TotalGB, updated.Enable = form.TotalBytes, form.Enable
+	if form.Days != nil {
+		updated.ExpiryTime = 0
+		if *form.Days > 0 {
+			updated.ExpiryTime = time.Now().AddDate(0, 0, *form.Days).UnixMilli()
+		}
+	}
+	needRestart, err := a.clientService.UpdateByEmail(&a.inboundService, client.Email, *updated)
+	a.changed(needRestart)
+	reply(c, nil, err)
+}
+
 func (a *resellerClients) del(c *gin.Context) {
 	row := a.signedIn(c)
 	if row == nil {

@@ -64,7 +64,7 @@ function readCollapsed(): boolean {
   }
 }
 
-function DonateButton({ ariaLabel }: { ariaLabel: string }) {
+export function DonateButton({ ariaLabel }: { ariaLabel: string }) {
   return (
     <a
       href={CHANNEL_URL}
@@ -81,7 +81,7 @@ function DonateButton({ ariaLabel }: { ariaLabel: string }) {
 
 const WALLET_ADDRESS = 'TD4APpTtda8uSoUEc6cHurnmoAZ6f1g29k';
 
-function WalletButton({ collapsed }: { collapsed?: boolean }) {
+export function WalletButton({ collapsed }: { collapsed?: boolean }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const fa = i18n.language === 'fa-IR';
@@ -126,7 +126,7 @@ function VersionBadge({ version, collapsed }: { version: string; collapsed?: boo
   );
 }
 
-function ThemeCycleButton({ id, isDark, isUltra, onCycle, ariaLabel }: {
+export function ThemeCycleButton({ id, isDark, isUltra, onCycle, ariaLabel }: {
   id: string;
   isDark: boolean;
   isUltra: boolean;

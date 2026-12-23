@@ -210,6 +210,7 @@ export default defineConfig({
       input: {
         index: path.resolve(__dirname, 'index.html'),
         login: path.resolve(__dirname, 'login.html'),
+        reseller: path.resolve(__dirname, 'reseller.html'),
         subpage: path.resolve(__dirname, 'subpage.html'),
       },
       output: {

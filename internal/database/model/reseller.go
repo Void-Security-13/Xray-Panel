@@ -12,6 +12,8 @@ type Reseller struct {
 	ExpiryMs        int64  `json:"expiryMs"`
 	AllowedInbounds []int  `json:"allowedInbounds" gorm:"serializer:json"`
 	LoginEpoch      int64  `json:"-" gorm:"default:0"`
+	// TokenHash is the SHA-256 of the API token the reseller made, empty when none.
+	TokenHash string `json:"-" gorm:"index"`
 }
 
 // ResellerClient marks a reseller's client, matched by record id and creation
