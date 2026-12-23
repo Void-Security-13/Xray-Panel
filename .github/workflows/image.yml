@@ -3,7 +3,7 @@ name: Publish image
 on:
   workflow_dispatch:
   push:
-    branches: [v3.3.1-void]
+    branches: [v1.0.0-void]
 
 permissions:
   contents: read
@@ -31,13 +31,13 @@ jobs:
           build-args: VOID_BUILD=${{ github.sha }}
           outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
           platforms: linux/amd64,linux/arm64
-          tags: ghcr.io/void-security-13/xray-panel:3.3.1
+          tags: ghcr.io/void-security-13/xray-panel:1.0.0
           labels: org.opencontainers.image.source=https://github.com/Void-Security-13/Xray-Panel
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Report download size
         run: |
           image=ghcr.io/void-security-13/xray-panel
-          digest=$(docker buildx imagetools inspect --raw $image:3.3.1 | jq -r '.manifests[] | select(.platform.architecture=="amd64") | .digest')
+          digest=$(docker buildx imagetools inspect --raw $image:1.0.0 | jq -r '.manifests[] | select(.platform.architecture=="amd64") | .digest')
           docker buildx imagetools inspect --raw $image@$digest |
             jq -r '"::notice title=amd64 layers (MB)::" + ([.layers[].size / 1048576 | floor | tostring] | join(" + ")) + " = " + ([.layers[].size] | add / 1048576 | floor | tostring)'

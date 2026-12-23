@@ -1,0 +1,154 @@
+.vs-overview {
+  display: grid;
+  gap: 12px;
+}
+
+/* The hero stays dark in both themes, like a server console. */
+.vs-hero {
+  --vs-red: #ff2d45;
+  padding: 20px;
+  border-radius: 18px;
+  color: #f4f4f6;
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(208, 16, 42, 0.38), transparent 60%),
+    linear-gradient(160deg, #17161a, #0b0b0d);
+  border: 1px solid rgba(208, 16, 42, 0.35);
+}
+
+.vs-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.vs-hero-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.vs-hero-speed {
+  display: flex;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8c8c8c;
+}
+
+.vs-dot.is-running {
+  background: #3ddc84;
+  box-shadow: 0 0 10px #3ddc84;
+}
+
+.vs-dot.is-stop { background: #faad14; }
+.vs-dot.is-error { background: var(--vs-red); }
+
+.vs-meters {
+  display: grid;
+  gap: 16px 28px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+
+.vs-meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: #b9b9c2;
+}
+
+.vs-meter-head strong {
+  color: #fff;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-meter-bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  margin: 4px 0 6px;
+}
+
+.vs-meter-bar i {
+  flex: 1;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.vs-meter-bar i.on { background: var(--vs-red); }
+.vs-meter.is-warm i.on { background: #faad14; }
+.vs-meter.is-critical i.on { background: #ff7a45; box-shadow: 0 0 6px #ff7a45; }
+
+.vs-meter-detail,
+.vs-loads {
+  color: #8f8f9a;
+  font-size: 12px;
+  text-align: start;
+}
+
+.vs-loads {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: pre-wrap;
+}
+
+.vs-tiles {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.vs-tile {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-top: 2px solid #d0102a;
+}
+
+.vs-tile header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ant-color-text-secondary);
+}
+
+.vs-tile-icon { color: #d0102a; }
+
+.vs-tile dl { margin: 10px 0 0; }
+
+.vs-tile dl > div { margin-top: 6px; }
+
+.vs-tile dt {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+.vs-tile dd {
+  margin: 0;
+  color: var(--ant-color-text);
+  font-size: 17px;
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-eye {
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}

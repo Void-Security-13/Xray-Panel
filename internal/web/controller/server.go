@@ -60,6 +60,7 @@ func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.GET("/getWebCertFiles", a.getWebCertFiles)
 	g.GET("/descendants", a.descendants)
 	g.GET("/getNewX25519Cert", a.getNewX25519Cert)
+	g.POST("/scanRealityTarget", a.scanRealityTarget)
 	g.GET("/getNewmldsa65", a.getNewmldsa65)
 	g.GET("/getNewmlkem768", a.getNewmlkem768)
 	g.GET("/getNewVlessEnc", a.getNewVlessEnc)
@@ -363,6 +364,18 @@ func (a *ServerController) getWebCertFiles(c *gin.Context) {
 		return
 	}
 	jsonObj(c, gin.H{"webCertFile": certFile, "webKeyFile": keyFile}, nil)
+}
+
+// scanRealityTarget reports whether a REALITY target and SNI are usable.
+// Private and loopback addresses are refused by the dialer.
+func (a *ServerController) scanRealityTarget(c *gin.Context) {
+	xver, _ := strconv.Atoi(c.PostForm("xver"))
+	res, err := a.serverService.ScanRealityTarget(c.PostForm("target"), c.PostForm("sni"), xver, false)
+	if err != nil {
+		jsonMsg(c, "REALITY target", err)
+		return
+	}
+	jsonObj(c, res, nil)
 }
 
 // getNewX25519Cert generates a new X25519 certificate.

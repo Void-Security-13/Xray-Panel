@@ -277,7 +277,6 @@ UNIT
 
 # An existing 3x-ui (Sanaei) is moved over with its database: users, inbounds,
 # panel address, subscription and API tokens. Its own files are never changed.
-SUPPORTED=3.3.1
 
 stop_here() {
   echo "$1" >&2
@@ -293,7 +292,7 @@ find_old() {
     case $OLD_DB in "$DIR/db" | "$HOME/Xray-Panel/db") return 0 ;; esac
     OLD=docker
     [ -f "$OLD_DB/x-ui.db" ] || stop_here "Found a 3x-ui container, but not its SQLite database."
-    OLD_VERSION=$(docker exec 3xui_app /app/x-ui -v 2>/dev/null) || stop_here "Start your current panel first, so its version can be checked."
+    OLD_VERSION=$(docker exec 3xui_app /app/x-ui -v 2>/dev/null) || OLD_VERSION=""
     [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' 3xui_app | grep -c '^XUI_DB_TYPE=postgres')" = 0 ] || stop_here "Your panel uses PostgreSQL; automatic moving supports SQLite only."
   elif [ -x /usr/local/x-ui/x-ui ]; then
     OLD=native
@@ -304,14 +303,12 @@ find_old() {
   else return 0
   fi
   OLD_VERSION=${OLD_VERSION#v}
-  # A newer database can hold settings this version does not understand.
-  [ -n "$OLD_VERSION" ] && [ "$(printf '%s\n%s\n' "$OLD_VERSION" "$SUPPORTED" | sort -V | tail -n 1)" = "$SUPPORTED" ] ||
-    stop_here "Your 3x-ui is version ${OLD_VERSION:-unknown}; only $SUPPORTED and older can be moved safely."
 }
 
 confirm_move() {
   (: </dev/tty) 2>/dev/null || stop_here "An existing 3x-ui was found; run this from a terminal to confirm moving it."
-  printf '3x-ui %s found. Move it to Void Security 13 with all its data? It stops for a few seconds. [y/N]: ' "$OLD_VERSION" >/dev/tty
+  echo "3x-ui ${OLD_VERSION:-(unknown version)} found. Features that only newer 3x-ui versions have will not work here." >/dev/tty
+  printf 'Move it to Void Security 13 with its data? It stops for a short while. [y/N]: ' >/dev/tty
   read -r ANSWER </dev/tty || ANSWER=""
   case $ANSWER in [yY]*) ;; *) stop_here "Cancelled." ;; esac
 }
@@ -373,6 +370,7 @@ panel_answers() {
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
     sleep 5
     [ "$(docker inspect -f '{{.State.Running}}:{{.RestartCount}}' 3xui_app 2>/dev/null)" = "true:0" ] || return 1
+    docker exec 3xui_app pgrep -f xray-linux >/dev/null 2>&1 || continue
     for scheme in http https; do
       if curl -sk -m 5 -o /dev/null "$scheme://127.0.0.1:${PANEL:-2053}/"; then return 0; fi
     done
@@ -401,8 +399,10 @@ main() {
   if has systemctl; then systemctl enable --now docker
   elif has rc-service; then rc-update add docker default; rc-service docker start; sleep 5
   fi
-  # A separate folder, so a database written by the newer panel is never reused.
-  DIR="$HOME/Xray-Panel-331"
+  # Its own folder, so a database from another install is never reused by accident.
+  DIR="$HOME/void-panel"
+  # Earlier installs keep the folder they already use.
+  if [ -d "$HOME/Xray-Panel-331" ]; then DIR="$HOME/Xray-Panel-331"; fi
   if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only
   else git clone --depth 1 -b v3.3.1-void https://github.com/Void-Security-13/Xray-Panel.git "$DIR"
   fi

@@ -344,6 +344,13 @@ export const sections: readonly Section[] = [
         response: '{\n  "success": true,\n  "obj": [\n    {\n      "guid": "c3d4-...",\n      "parentGuid": "a1b2-...",\n      "name": "Node3",\n      "address": "10.0.0.3",\n      "status": "online"\n    }\n  ]\n}',
       },
       {
+        method: 'POST',
+        path: '/panel/api/server/scanRealityTarget',
+        summary: 'Probe a REALITY target: TLS 1.3, HTTP/2, X25519, certificate and latency. Form fields: target (host:port), sni, xver.',
+        body: 'target=www.example.com:443&sni=www.example.com',
+        response: '{\n  "success": true,\n  "obj": {\n    "feasible": true,\n    "latencyMs": 180,\n    "tlsVersion": "1.3",\n    "alpn": "h2"\n  }\n}',
+      },
+      {
         method: 'GET',
         path: '/panel/api/server/getNewX25519Cert',
         summary: 'Generate a new X25519 keypair for Reality.',

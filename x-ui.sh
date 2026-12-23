@@ -170,8 +170,8 @@ xui_env_file_path() {
 
 uninstall() {
     echo "Run these on the server itself, outside this menu:"
-    echo "  cd ~/Xray-Panel-331 && docker compose down"
-    echo "  rm -rf ~/Xray-Panel-331 /usr/local/bin/void    # also deletes users and settings"
+    echo "  cd ~/void-panel 2>/dev/null || cd ~/Xray-Panel-331; docker compose down"
+    echo "  rm -rf ~/void-panel ~/Xray-Panel-331 /usr/local/bin/void    # also deletes users and settings"
 }
 
 reset_user() {

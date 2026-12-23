@@ -6,14 +6,14 @@ import (
 )
 
 func TestUpdateInfo(t *testing.T) {
-	same := updateInfo("3.3.1", "aaaaaaaaaa", "aaaaaaaaaa")
-	if same.UpdateAvailable || same.CurrentVersion != "3.3.1+aaaaaaa" {
+	same := updateInfo("1.0.0", "aaaaaaaaaa", "aaaaaaaaaa")
+	if same.UpdateAvailable || same.CurrentVersion != "1.0.0+aaaaaaa" {
 		t.Fatalf("same build: %+v", same)
 	}
-	if got := updateInfo("3.3.1", "aaaaaaaaaa", "bbbbbbbbbb"); !got.UpdateAvailable || got.LatestVersion != "3.3.1+bbbbbbb" {
+	if got := updateInfo("1.0.0", "aaaaaaaaaa", "bbbbbbbbbb"); !got.UpdateAvailable || got.LatestVersion != "1.0.0+bbbbbbb" {
 		t.Fatalf("new build: %+v", got)
 	}
-	if updateInfo("3.3.1", "", "bbbbbbbbbb").UpdateAvailable {
+	if updateInfo("1.0.0", "", "bbbbbbbbbb").UpdateAvailable {
 		t.Fatal("an unstamped build must not offer an update")
 	}
 }

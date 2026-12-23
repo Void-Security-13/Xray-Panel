@@ -4,6 +4,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 
 import { UTLS_FINGERPRINT } from '@/schemas/primitives';
 import { validateRealityTarget } from '@/lib/xray/stream-wire-normalize';
+import RealityProbe from './RealityProbe';
 
 interface RealityFormProps {
   saving: boolean;
@@ -78,6 +79,7 @@ export default function RealityForm({
           <Button icon={<ReloadOutlined />} onClick={randomizeRealityTarget} />
         </Space.Compact>
       </Form.Item>
+      <RealityProbe />
       <Form.Item
         name={['streamSettings', 'realitySettings', 'maxTimediff']}
         label={t('pages.inbounds.form.maxTimeDiff')}
