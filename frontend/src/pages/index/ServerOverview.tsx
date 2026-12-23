@@ -5,6 +5,7 @@ import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   ClockCircleOutlined,
+  DatabaseOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
   GlobalOutlined,
@@ -123,7 +124,7 @@ export default function ServerOverview({ status, showIp, onToggleIp }: ServerOve
           rows={[['TCP', status.tcpCount], ['UDP', status.udpCount]]}
         />
         <Tile
-          icon={<ApiOutlined />}
+          icon={<DatabaseOutlined />}
           label={t('usage')}
           rows={[
             [t('pages.index.memory'), size(status.appStats.mem)],

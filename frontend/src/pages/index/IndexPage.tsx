@@ -2,7 +2,6 @@ import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
-  Card,
   Col,
   ConfigProvider,
   Layout,
@@ -10,7 +9,6 @@ import {
   Modal,
   Result,
   Row,
-  Space,
   Spin,
   Tag,
 } from 'antd';
@@ -22,6 +20,11 @@ import {
   AreaChartOutlined,
   CopyOutlined,
   SendOutlined,
+  FileSearchOutlined,
+  LineChartOutlined,
+  PoweroffOutlined,
+  ReloadOutlined,
+  ToolOutlined,
 } from '@ant-design/icons';
 
 import { HttpUtil, ClipboardManager, FileManager } from '@/utils';
@@ -32,8 +35,13 @@ import AppSidebar from '@/layouts/AppSidebar';
 import { LazyMount } from '@/components/utility';
 import { setMessageInstance } from '@/utils/messageBus';
 import ServerOverview from './ServerOverview';
-import XrayStatusCard from './XrayStatusCard';
+import ControlDeck, { type DeckPanel } from './ControlDeck';
 import type { PanelUpdateInfo } from './PanelUpdateModal';
+const XRAY_STATE_KEYS: Record<string, string> = {
+  running: 'pages.index.xrayStatusRunning',
+  stop: 'pages.index.xrayStatusStop',
+  error: 'pages.index.xrayStatusError',
+};
 const JsonEditor = lazy(() => import('@/components/form/JsonEditor'));
 const PanelUpdateModal = lazy(() => import('./PanelUpdateModal'));
 const LogModal = lazy(() => import('./LogModal'));
@@ -131,6 +139,64 @@ export default function IndexPage() {
     FileManager.downloadTextFile(configText, 'config.json');
   }
 
+  const xrayRunning = status.xray.state === 'running';
+  const xrayVersion = status.xray.version && status.xray.version !== 'Unknown' ? status.xray.version : '';
+  const deck: DeckPanel[] = [
+    {
+      key: 'xray',
+      title: 'Xray',
+      badge: (
+        <Tag color={status.xray.color}>
+          {t(XRAY_STATE_KEYS[status.xray.state] ?? 'pages.index.xrayStatusUnknown')}
+          {xrayVersion && ` · v${xrayVersion}`}
+        </Tag>
+      ),
+      note: status.xray.state === 'error' ? status.xray.errorMsg : undefined,
+      actions: [
+        { key: 'restart', icon: <ReloadOutlined />, label: t('pages.index.restartXray'), onClick: restartXray },
+        { key: 'stop', icon: <PoweroffOutlined />, label: t('pages.index.stopXray'), onClick: stopXray, tone: xrayRunning ? 'danger' : undefined },
+        { key: 'switch', icon: <ToolOutlined />, label: t('pages.index.xraySwitch'), onClick: () => setVersionOpen(true) },
+        // the xray log viewer reads the access log file, so it needs one configured
+        ...(accessLogEnable
+          ? [{ key: 'xraylogs', icon: <FileSearchOutlined />, label: `Xray ${t('pages.index.logs')}`, onClick: () => setXrayLogsOpen(true) }]
+          : []),
+      ],
+    },
+    {
+      key: 'manage',
+      title: t('menu.link'),
+      actions: [
+        { key: 'logs', icon: <BarsOutlined />, label: t('pages.index.logs'), onClick: () => setLogsOpen(true) },
+        { key: 'config', icon: <ControlOutlined />, label: t('pages.index.config'), onClick: openConfig },
+        { key: 'backup', icon: <CloudServerOutlined />, label: t('pages.index.backupTitle'), onClick: () => setBackupOpen(true) },
+      ],
+    },
+    {
+      key: 'charts',
+      title: t('pages.index.charts'),
+      actions: [
+        { key: 'history', icon: <AreaChartOutlined />, label: t('pages.index.systemHistoryTitle'), onClick: () => setSysHistoryOpen(true) },
+        { key: 'metrics', icon: <LineChartOutlined />, label: t('pages.index.xrayMetricsTitle'), onClick: () => setXrayMetricsOpen(true) },
+      ],
+    },
+    {
+      key: 'panel',
+      title: 'Void Security 13',
+      // the build code after "+" is only for telling updates apart
+      badge: <Tag color="red" dir="ltr">v{displayVersion.split('+')[0]}</Tag>,
+      actions: [
+        { key: 'tg', icon: <SendOutlined />, label: '@VoidSecurity13', href: 'https://t.me/VoidSecurity13' },
+        {
+          key: 'update',
+          icon: <CloudDownloadOutlined />,
+          label: t('update'),
+          onClick: openPanelVersion,
+          tone: panelUpdateInfo.updateAvailable ? 'highlight' : undefined,
+        },
+      ],
+    },
+  ];
+
   const pageClass = `index-page ${isDark ? 'is-dark' : ''} ${isUltra ? 'is-ultra' : ''}`.trim();
 
   return (
@@ -162,101 +228,8 @@ export default function IndexPage() {
                     <ServerOverview status={status} showIp={showIp} onToggleIp={() => setShowIp((v) => !v)} />
                   </Col>
 
-                  <Col xs={24} lg={12}>
-                    <XrayStatusCard
-                      status={status}
-                      isMobile={isMobile}
-                      accessLogEnable={accessLogEnable}
-                      onStopXray={stopXray}
-                      onRestartXray={restartXray}
-                      onOpenXrayLogs={() => setXrayLogsOpen(true)}
-                      onOpenLogs={() => setLogsOpen(true)}
-                      onOpenVersionSwitch={() => setVersionOpen(true)}
-                    />
-                  </Col>
-
-                  <Col xs={24} lg={12}>
-                    <Card
-                      title={t('menu.link')}
-                      hoverable
-                      actions={[
-                        <Space className="action" key="logs" onClick={() => setLogsOpen(true)}>
-                          <BarsOutlined />
-                          {!isMobile && <span>{t('pages.index.logs')}</span>}
-                        </Space>,
-                        <Space className="action" key="config" onClick={openConfig}>
-                          <ControlOutlined />
-                          {!isMobile && <span>{t('pages.index.config')}</span>}
-                        </Space>,
-                        <Space className="action" key="backup" onClick={() => setBackupOpen(true)}>
-                          <CloudServerOutlined />
-                          {!isMobile && <span>{t('pages.index.backupTitle')}</span>}
-                        </Space>,
-                      ]}
-                    />
-                  </Col>
-
-                  <Col xs={24} lg={12}>
-                    <Card
-                      title={
-                        <Space>
-                          <span>Void Security 13</span>
-                          {isMobile && displayVersion && (
-                            <Tag color={panelUpdateInfo.updateAvailable ? 'orange' : 'green'}>
-                              {panelUpdateInfo.updateAvailable
-                                ? `v${panelUpdateInfo.latestVersion}`
-                                : `v${displayVersion}`}
-                            </Tag>
-                          )}
-                        </Space>
-                      }
-                      hoverable
-                      actions={[
-                        <a className="action" key="tg" href="https://t.me/VoidSecurity13" target="_blank" rel="noopener noreferrer">
-                          <SendOutlined />
-                          {!isMobile && <span> @VoidSecurity13</span>}
-                        </a>,
-                        <Space
-                          key="panel-version"
-                          className={`action ${panelUpdateInfo.updateAvailable ? 'action-update' : ''}`}
-                          onClick={openPanelVersion}
-                        >
-                          <CloudDownloadOutlined />
-                          {!isMobile && (
-                            <span>
-                              {panelUpdateInfo.updateAvailable
-                                ? `${t('update')} ${panelUpdateInfo.latestVersion}`
-                                : `v${displayVersion}`}
-                            </span>
-                          )}
-                        </Space>,
-                      ]}
-                    />
-                  </Col>
-
-                  <Col xs={24} lg={12}>
-                    <Card
-                      title={t('pages.index.charts')}
-                      hoverable
-                      actions={[
-                        <Space
-                          className="action"
-                          key="sys-history"
-                          onClick={() => setSysHistoryOpen(true)}
-                        >
-                          <AreaChartOutlined />
-                          {!isMobile && <span>{t('pages.index.systemHistoryTitle')}</span>}
-                        </Space>,
-                        <Space
-                          className="action"
-                          key="xray-metrics"
-                          onClick={() => setXrayMetricsOpen(true)}
-                        >
-                          <AreaChartOutlined />
-                          {!isMobile && <span>{t('pages.index.xrayMetricsTitle')}</span>}
-                        </Space>,
-                      ]}
-                    />
+                  <Col span={24}>
+                    <ControlDeck panels={deck} />
                   </Col>
                 </Row>
               )}

@@ -152,3 +152,9 @@
   color: inherit;
   cursor: pointer;
 }
+
+/* Two per row on phones, with the last one (IP addresses) filling its row. */
+@media (max-width: 768px) {
+  .vs-tiles { grid-template-columns: 1fr 1fr; }
+  .vs-tile:last-child { grid-column: 1 / -1; }
+}
