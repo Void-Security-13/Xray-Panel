@@ -26,6 +26,12 @@ type Client struct {
 	TotalBytes int64  `json:"totalBytes"`
 	ExpiryMs   int64  `json:"expiryMs"`
 	UsedBytes  int64  `json:"usedBytes"`
+	Up         int64  `json:"up"`
+	Down       int64  `json:"down"`
+	Comment    string `json:"comment"`
+	// Filled in for the portal's client list only.
+	InboundIds []int `json:"inboundIds" gorm:"-"`
+	Online     bool  `json:"online" gorm:"-"`
 }
 
 func record(db *gorm.DB, row model.ResellerClient) (*model.ClientRecord, error) {
@@ -34,16 +40,20 @@ func record(db *gorm.DB, row model.ResellerClient) (*model.ClientRecord, error) 
 	return rec, err
 }
 
-func traffic(db *gorm.DB, email string) (int64, error) {
+func upDown(db *gorm.DB, email string) (up, down int64, err error) {
 	var rows []xray.ClientTraffic
 	if err := db.Where("email = ?", email).Find(&rows).Error; err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	var sum int64
 	for _, row := range rows {
-		sum += row.Up + row.Down
+		up, down = up+row.Up, down+row.Down
 	}
-	return sum, nil
+	return up, down, nil
+}
+
+func traffic(db *gorm.DB, email string) (int64, error) {
+	up, down, err := upDown(db, email)
+	return up + down, err
 }
 
 // Claim records ownership of the client just created with this name and subId.
@@ -78,13 +88,14 @@ func Clients(resellerID int) ([]Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		used, err := traffic(db, rec.Email)
+		up, down, err := upDown(db, rec.Email)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, Client{
 			ResellerClient: row, Email: rec.Email, SubID: rec.SubID, Enable: rec.Enable,
-			TotalBytes: rec.TotalGB, ExpiryMs: rec.ExpiryTime, UsedBytes: used,
+			TotalBytes: rec.TotalGB, ExpiryMs: rec.ExpiryTime, UsedBytes: up + down,
+			Up: up, Down: down, Comment: rec.Comment,
 		})
 	}
 	return out, nil
@@ -102,6 +113,12 @@ func Owned(resellerID, id int) (*Client, error) {
 		}
 	}
 	return nil, ErrNotOwned
+}
+
+// Rewind marks a client's counter as reset to zero. Call Settle before the
+// reset, so what was used until then stays counted.
+func Rewind(id int) error {
+	return database.GetDB().Model(&model.ResellerClient{}).Where("id = ?", id).Update("seen_bytes", 0).Error
 }
 
 // Drop forgets the ownership of one client.

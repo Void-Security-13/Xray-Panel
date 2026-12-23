@@ -155,6 +155,18 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 	if err != nil || len(changed) != 1 || changed[0].TotalBytes != 900 || changed[0].Enable || changed[0].ExpiryMs != mine[0].ExpiryMs {
 		t.Fatalf("updated = %+v, %v", changed, err)
 	}
+	// Editing only the comment keeps the rest; a reset keeps what was used.
+	edit := fmt.Sprintf(`{"comment":"note","inbounds":[%d]}`, inbound.Id)
+	if got := bearer(http.MethodPost, update, edit).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("comment update: %s", got)
+	}
+	if got := bearer(http.MethodPost, fmt.Sprintf("/reseller/clients/reset/%d", mine[0].Id), "").Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("reset: %s", got)
+	}
+	noted, err := reseller.Clients(row.Id)
+	if err != nil || len(noted) != 1 || noted[0].Comment != "note" || noted[0].TotalBytes != 900 || noted[0].UsedBytes != 0 {
+		t.Fatalf("noted = %+v, %v", noted, err)
+	}
 	for _, path := range []string{"/panel/api/inbounds/list", "/reseller/admin/api/list"} {
 		if code := bearer(http.MethodGet, path, "").Code; code == http.StatusOK {
 			t.Errorf("token reached %s", path)

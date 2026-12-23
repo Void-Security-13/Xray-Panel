@@ -56,4 +56,9 @@ export interface Client {
   totalBytes: number;
   expiryMs: number;
   usedBytes: number;
+  up: number;
+  down: number;
+  comment: string;
+  inboundIds: number[] | null;
+  online: boolean;
 }

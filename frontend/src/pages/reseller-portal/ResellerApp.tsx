@@ -45,9 +45,14 @@ export default function ResellerApp() {
     setLoading(false);
   }, []);
 
+  // Refreshed while open, so online state and traffic stay current.
+  const signedIn = me !== null;
   useEffect(() => {
     load();
-  }, [load]);
+    if (!signedIn) return undefined;
+    const timer = setInterval(load, 10_000);
+    return () => clearInterval(timer);
+  }, [load, signedIn]);
 
   const login = async (values: { username: string; password: string }) => {
     const reply = await call('login', values);
@@ -92,7 +97,7 @@ export default function ResellerApp() {
   );
 
   const theme = isDark ? 'dark' : 'light';
-  const classes = ['groups-page', isDark ? 'is-dark' : '', isUltra ? 'is-ultra' : ''].filter(Boolean).join(' ');
+  const classes = [page === 'clients' ? 'clients-page' : 'groups-page', isDark ? 'is-dark' : '', isUltra ? 'is-ultra' : ''].filter(Boolean).join(' ');
 
   const brand = (id: string) => (
     <div className="sider-brand">

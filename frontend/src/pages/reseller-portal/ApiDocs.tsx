@@ -33,6 +33,7 @@ export default function ApiDocs({ me, reload, tr }: Props) {
     ['GET', 'clients', '', tr('فهرست کاربرها', 'List clients')],
     ['POST', 'clients/add', '{"name":"ali","totalBytes":10737418240,"days":30,"inbounds":[1]}', tr('ساخت کاربر', 'Add a client')],
     ['POST', 'clients/update/{id}', '{"totalBytes":21474836480,"days":30,"enable":true}', tr('ویرایش؛ بدون days انقضا تغییر نمی‌کند', 'Edit; without days the expiry is kept')],
+    ['POST', 'clients/reset/{id}', '', tr('صفر کردن مصرف کاربر', 'Reset a client\'s traffic')],
     ['POST', 'clients/del/{id}', '', tr('حذف کاربر', 'Delete a client')],
     ['GET', 'clients/links/{id}', '', tr('لینک ساب و کانفیگ‌ها', 'Subscription and config links')],
   ];

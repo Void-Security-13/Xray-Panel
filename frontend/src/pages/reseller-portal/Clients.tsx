@@ -1,6 +1,18 @@
 import { useState } from 'react';
-import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Space, Switch, Tag, Typography, message } from 'antd';
+import { useTranslation } from 'react-i18next';
+import {
+  Badge, Button, Card, Checkbox, Col, Dropdown, Input, Modal, Pagination, Row, Select, Space, Statistic, Switch, Tag, message,
+} from 'antd';
+import {
+  ClockCircleOutlined, DeleteOutlined, EditOutlined, FilterOutlined, InfoCircleOutlined, LinkOutlined, MoreOutlined,
+  PlusOutlined, QrcodeOutlined, RestOutlined, RetweetOutlined, SearchOutlined, SortAscendingOutlined, TeamOutlined,
+  UsergroupAddOutlined,
+} from '@ant-design/icons';
 
+import ClientTrafficCell from '@/components/clients/ClientTrafficCell';
+import '@/pages/clients/ClientsPage.css';
+
+import { AdjustModal, BulkAddModal, ClientModal, InfoModal, LinksModal } from './ClientModals';
 import { GB, call, type Client, type Me } from './api';
 
 interface Props {
@@ -10,129 +22,291 @@ interface Props {
   tr: (persian: string, english: string) => string;
 }
 
-interface Values {
-  name: string;
-  quota: number | null;
-  days: number | null;
-  enable: boolean;
-  inbounds: number[];
+export type Bucket = 'active' | 'deactive' | 'depleted' | 'expiring';
+
+const DAY = 86_400_000;
+
+function bucketOf(c: Client): Bucket {
+  const used = c.up + c.down;
+  if ((c.totalBytes > 0 && used >= c.totalBytes) || (c.expiryMs > 0 && c.expiryMs <= Date.now())) return 'depleted';
+  if (!c.enable) return 'deactive';
+  if ((c.expiryMs > 0 && c.expiryMs - Date.now() < 3 * DAY) || (c.totalBytes > 0 && c.totalBytes - used < GB)) return 'expiring';
+  return 'active';
 }
 
-export default function Clients({ me, clients, reload, tr }: Props) {
-  const [form] = Form.useForm<Values>();
-  const [messageApi, context] = message.useMessage();
-  const [editing, setEditing] = useState<Client | 'new' | null>(null);
-  const [links, setLinks] = useState<string[] | null>(null);
-  const [search, setSearch] = useState('');
-  const current = editing === 'new' ? null : editing;
+const BADGE = { active: 'success', deactive: 'default', depleted: 'error', expiring: 'warning' } as const;
 
-  const open = (client: Client | 'new') => {
-    setEditing(client);
-    form.setFieldsValue(client === 'new'
-      ? { name: '', quota: 0, days: 30, enable: true, inbounds: me.inbounds.map((i) => i.id) }
-      : { quota: client.totalBytes / GB, days: null, enable: client.enable });
+export default function Clients({ me, clients, reload, tr }: Props) {
+  const { t } = useTranslation();
+  const [messageApi, messageContext] = message.useMessage();
+  const [modal, modalContext] = Modal.useModal();
+
+  const [search, setSearch] = useState('');
+  const [bucket, setBucket] = useState<Bucket | 'online' | 'all'>('all');
+  const [sort, setSort] = useState('oldest');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [busy, setBusy] = useState<number | null>(null);
+
+  const [form, setForm] = useState<Client | 'new' | null>(null);
+  const [info, setInfo] = useState<number | null>(null);
+  const [links, setLinks] = useState<Client[] | null>(null);
+  const [bulkAdd, setBulkAdd] = useState(false);
+  const [adjust, setAdjust] = useState(false);
+
+  // Picks of clients that no longer exist are ignored.
+  const selected = clients.filter((c) => picked.includes(c.id));
+  const count = (b: Bucket) => clients.filter((c) => bucketOf(c) === b).length;
+
+  const needle = search.trim().toLowerCase();
+  const filtered = clients
+    .filter((c) => !needle || c.email.toLowerCase().includes(needle) || c.comment.toLowerCase().includes(needle))
+    .filter((c) => bucket === 'all' || (bucket === 'online' ? c.online : bucketOf(c) === bucket))
+    .sort((a, b) => {
+      switch (sort) {
+        case 'newest': return b.id - a.id;
+        case 'name': return a.email.localeCompare(b.email);
+        case 'traffic': return b.up + b.down - (a.up + a.down);
+        case 'expiry': return (a.expiryMs > 0 ? a.expiryMs : Infinity) - (b.expiryMs > 0 ? b.expiryMs : Infinity);
+        default: return a.id - b.id;
+      }
+    });
+  const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const shown = filtered.slice((current - 1) * pageSize, current * pageSize);
+
+  // One request per client; the first failure is shown.
+  const each = async (rows: Client[], path: (c: Client) => string, body: (c: Client) => object) => {
+    let failure = '';
+    for (const row of rows) {
+      const reply = await call(path(row), body(row));
+      if (!reply.success) failure ||= reply.msg || '';
+    }
+    if (failure) messageApi.error(failure);
+    else if (rows.length) messageApi.success(tr('انجام شد', 'Done'));
+    reload();
   };
 
-  const done = (reply: { success: boolean; msg?: string }) => {
+  const confirm = (title: string, run: () => Promise<void>) => {
+    modal.confirm({ title, okText: t('confirm'), cancelText: t('cancel'), okButtonProps: { danger: true }, onOk: run });
+  };
+
+  const remove = (rows: Client[]) => confirm(
+    `${t('delete')} ${rows.length === 1 ? rows[0].email : rows.length}?`,
+    async () => {
+      await each(rows, (c) => `clients/del/${c.id}`, () => ({}));
+      setPicked([]);
+    },
+  );
+  const reset = (rows: Client[]) => confirm(
+    `${t('pages.inbounds.resetTraffic')}: ${rows.length === 1 ? rows[0].email : rows.length}`,
+    () => each(rows, (c) => `clients/reset/${c.id}`, () => ({})),
+  );
+
+  const toggle = async (row: Client, enable: boolean) => {
+    setBusy(row.id);
+    const reply = await call(`clients/update/${row.id}`, { enable });
     if (!reply.success) messageApi.error(reply.msg);
     reload();
-    return reply.success;
+    setBusy(null);
   };
 
-  const save = async () => {
-    const values = await form.validateFields();
-    const totalBytes = Math.round((values.quota || 0) * GB);
-    const reply = current
-      ? await call(`clients/update/${current.id}`, { totalBytes, days: values.days, enable: values.enable })
-      : await call('clients/add', { name: values.name.trim(), totalBytes, days: values.days || 0, inbounds: values.inbounds });
-    if (done(reply)) setEditing(null);
-  };
+  const stat = (title: string, value: number, dot: string) => (
+    <Col xs={12} sm={8} md={4}>
+      <Statistic title={title} value={String(value)} prefix={<span className={`dot dot-${dot}`} />} />
+    </Col>
+  );
 
-  const showLinks = async (client: Client) => {
-    const reply = await call<{ subscription: string; links: string[] }>(`clients/links/${client.id}`);
-    if (!reply.success || !reply.obj) {
-      messageApi.error(reply.msg);
-      return;
-    }
-    setLinks([reply.obj.subscription, ...(reply.obj.links || [])].filter(Boolean));
-  };
+  const all = filtered.length > 0 && filtered.every((c) => picked.includes(c.id));
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      {context}
-      <Space.Compact style={{ width: '100%' }}>
-        <Button type="primary" disabled={!me.active} onClick={() => open('new')}>{tr('کاربر جدید', 'Add client')}</Button>
-        <Input allowClear value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('جستجو', 'Search')} />
-      </Space.Compact>
-
-      {clients.filter((c) => c.email.toLowerCase().includes(search.toLowerCase())).map((c) => (
-        <Card
-          key={c.id}
-          size="small"
-          title={<span dir="ltr">{c.email}</span>}
-          extra={<Tag color={c.enable ? 'green' : 'red'}>{c.enable ? tr('فعال', 'Enabled') : tr('قطع', 'Disabled')}</Tag>}
-        >
-          <p dir="ltr">
-            {(c.usedBytes / GB).toFixed(2)} / {c.totalBytes ? `${(c.totalBytes / GB).toFixed(1)} GB` : '∞'}
-          </p>
-          <p>
-            {tr('انقضا: ', 'Expires: ')}
-            {c.expiryMs > 0 ? new Date(c.expiryMs).toLocaleDateString(tr('fa-IR', 'en-GB')) : '∞'}
-          </p>
-          <Space wrap>
-            <Button type="primary" onClick={() => showLinks(c)}>{tr('لینک‌ها', 'Links')}</Button>
-            <Button onClick={() => open(c)}>{tr('ویرایش', 'Edit')}</Button>
-            <Popconfirm title={`${tr('حذف', 'Delete')} ${c.email}?`} onConfirm={async () => { done(await call(`clients/del/${c.id}`, {})); }}>
-              <Button danger>{tr('حذف', 'Delete')}</Button>
-            </Popconfirm>
-          </Space>
+    <Row gutter={[8, 8]}>
+      {messageContext}
+      {modalContext}
+      <Col span={24}>
+        <Card size="small" className="summary-card">
+          <Row gutter={[16, 12]}>
+            <Col xs={12} sm={8} md={4}>
+              <Statistic title={t('clients')} value={String(clients.length)} prefix={<TeamOutlined />} />
+            </Col>
+            {stat(t('online'), clients.filter((c) => c.online).length, 'blue')}
+            {stat(t('depleted'), count('depleted'), 'red')}
+            {stat(t('depletingSoon'), count('expiring'), 'orange')}
+            {stat(t('disabled'), count('deactive'), 'gray')}
+            {stat(t('subscription.active'), count('active'), 'green')}
+          </Row>
         </Card>
-      ))}
+      </Col>
 
-      <Modal
-        open={editing !== null}
-        title={current ? `${tr('ویرایش', 'Edit')} ${current.email}` : tr('کاربر جدید', 'Add client')}
-        okText={tr('ذخیره', 'Save')}
-        cancelText={tr('انصراف', 'Cancel')}
-        onOk={save}
-        onCancel={() => setEditing(null)}
-        forceRender
-      >
-        <Form form={form} layout="vertical">
-          {!current && (
-            <Form.Item name="name" label={tr('نام کاربر (انگلیسی)', 'User name (Latin letters)')} rules={[{ required: true }]}>
-              <Input dir="ltr" autoComplete="off" />
-            </Form.Item>
+      <Col span={24}>
+        <Card
+          size="small"
+          title={(
+            <div className="card-toolbar">
+              {selected.length === 0 ? (
+                <Button type="primary" icon={<PlusOutlined />} disabled={!me.active} onClick={() => setForm('new')} aria-label={t('pages.clients.addClients')} />
+              ) : (
+                <>
+                  <Tag color="blue" closable onClose={() => setPicked([])}>
+                    {t('pages.clients.selectedCount', { count: selected.length })}
+                  </Tag>
+                  <Button onClick={() => each(selected, (c) => `clients/update/${c.id}`, () => ({ enable: true }))}>{tr('فعال', 'Enable')}</Button>
+                  <Button onClick={() => each(selected, (c) => `clients/update/${c.id}`, () => ({ enable: false }))}>{tr('غیرفعال', 'Disable')}</Button>
+                </>
+              )}
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: selected.length
+                    ? [
+                      { key: 'adjust', icon: <ClockCircleOutlined />, label: t('pages.clients.adjust'), onClick: () => setAdjust(true) },
+                      { key: 'links', icon: <LinkOutlined />, label: t('pages.clients.subLinks'), onClick: () => setLinks(selected) },
+                      { key: 'reset', icon: <RetweetOutlined />, label: t('pages.inbounds.resetTraffic'), onClick: () => reset(selected) },
+                      { key: 'delete', icon: <DeleteOutlined />, label: t('delete'), danger: true, onClick: () => remove(selected) },
+                    ]
+                    : [
+                      { key: 'bulk', icon: <UsergroupAddOutlined />, label: t('pages.clients.bulk'), disabled: !me.active, onClick: () => setBulkAdd(true) },
+                      { key: 'resetAll', icon: <RetweetOutlined />, label: t('pages.clients.resetAllTraffics'), onClick: () => reset(clients) },
+                      {
+                        key: 'delDepleted', icon: <RestOutlined />, label: t('pages.clients.delDepleted'), danger: true,
+                        onClick: () => remove(clients.filter((c) => bucketOf(c) === 'depleted')),
+                        disabled: count('depleted') === 0,
+                      },
+                    ],
+                }}
+              >
+                <Button icon={<MoreOutlined />} aria-label={t('more')} />
+              </Dropdown>
+            </div>
           )}
-          <Form.Item name="quota" label={tr('حجم به گیگ (۰ = نامحدود)', 'Traffic in GB (0 = unlimited)')}>
-            <InputNumber min={0} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="days"
-            label={tr('اعتبار به روز (۰ = بدون انقضا)', 'Valid for days (0 = no expiry)')}
-            extra={current ? tr('خالی = بدون تغییر', 'Empty = unchanged') : undefined}
-          >
-            <InputNumber min={0} max={3650} precision={0} style={{ width: '100%' }} />
-          </Form.Item>
-          {current ? (
-            <Form.Item name="enable" label={tr('فعال', 'Enabled')} valuePropName="checked">
-              <Switch />
-            </Form.Item>
-          ) : (
-            <Form.Item name="inbounds" label={tr('اینباندها', 'Inbounds')} rules={[{ required: true }]}>
-              <Checkbox.Group options={me.inbounds.map((i) => ({ value: i.id, label: `${i.remark || 'inbound'} : ${i.port}` }))} />
-            </Form.Item>
-          )}
-        </Form>
-      </Modal>
+        >
+          <div className="filter-bar">
+            <Input
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder={t('search')}
+              allowClear
+              prefix={<SearchOutlined />}
+              style={{ maxWidth: 320 }}
+            />
+            <Select
+              value={bucket}
+              suffixIcon={<FilterOutlined />}
+              style={{ minWidth: 140 }}
+              onChange={(value) => { setBucket(value); setPage(1); }}
+              options={[
+                { value: 'all', label: tr('همه', 'All') },
+                { value: 'active', label: t('subscription.active') },
+                { value: 'online', label: t('online') },
+                { value: 'expiring', label: t('depletingSoon') },
+                { value: 'depleted', label: t('depleted') },
+                { value: 'deactive', label: t('disabled') },
+              ]}
+            />
+            <Select
+              value={sort}
+              suffixIcon={<SortAscendingOutlined />}
+              style={{ minWidth: 160 }}
+              onChange={setSort}
+              options={[
+                { value: 'oldest', label: tr('قدیمی‌ترین', 'Oldest first') },
+                { value: 'newest', label: tr('جدیدترین', 'Newest first') },
+                { value: 'name', label: tr('نام', 'Name') },
+                { value: 'traffic', label: tr('بیشترین مصرف', 'Most traffic') },
+                { value: 'expiry', label: tr('نزدیک‌ترین انقضا', 'Expiring soonest') },
+              ]}
+            />
+          </div>
 
-      <Modal open={links !== null} title={tr('لینک‌ها', 'Links')} footer={null} onCancel={() => setLinks(null)}>
-        {links?.map((link) => (
-          <Typography.Paragraph key={link} copyable code dir="ltr" style={{ wordBreak: 'break-all' }}>
-            {link}
-          </Typography.Paragraph>
-        ))}
-      </Modal>
-    </Space>
+          <div className="client-cards">
+            {filtered.length === 0 ? (
+              <div className="card-empty">
+                <TeamOutlined style={{ fontSize: 28, opacity: 0.5 }} />
+                <div>{t('noData')}</div>
+              </div>
+            ) : (
+              <div className="card-bulk-bar">
+                <Checkbox
+                  checked={all}
+                  indeterminate={!all && selected.length > 0}
+                  onChange={(e) => setPicked(e.target.checked ? filtered.map((c) => c.id) : [])}
+                >
+                  {t('pages.clients.selectAll')}
+                </Checkbox>
+                {selected.length > 0 && <span className="bulk-count">{selected.length}</span>}
+              </div>
+            )}
+            {shown.map((row) => {
+              const state = bucketOf(row);
+              return (
+                <div key={row.id} className={`client-card${picked.includes(row.id) ? ' is-selected' : ''}`}>
+                  <div className="card-head">
+                    <Checkbox
+                      checked={picked.includes(row.id)}
+                      onChange={(e) => setPicked((ids) => (e.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id)))}
+                    />
+                    {row.online && row.enable && state !== 'depleted'
+                      ? <span className="online-dot" />
+                      : <Badge status={BADGE[state]} />}
+                    <span className="tag-name" dir="ltr">{row.email}</span>
+                    {state === 'depleted' && <Tag color="red" className="status-tag">{t('depleted')}</Tag>}
+                    {state === 'expiring' && <Tag color="orange" className="status-tag">{t('depletingSoon')}</Tag>}
+                    <div className="card-actions">
+                      <InfoCircleOutlined className="row-action-trigger" aria-label={t('pages.clients.clientInfo')} onClick={() => setInfo(row.id)} />
+                      <Switch size="small" checked={row.enable} loading={busy === row.id} onChange={(next) => toggle(row, next)} />
+                      <Dropdown
+                        trigger={['click']}
+                        placement="bottomRight"
+                        menu={{
+                          items: [
+                            { key: 'qr', icon: <QrcodeOutlined />, label: t('pages.clients.qrCode'), onClick: () => setLinks([row]) },
+                            { key: 'reset', icon: <RetweetOutlined />, label: t('pages.inbounds.resetTraffic'), onClick: () => reset([row]) },
+                            { key: 'edit', icon: <EditOutlined />, label: t('edit'), onClick: () => setForm(row) },
+                            { key: 'delete', icon: <DeleteOutlined />, label: t('delete'), danger: true, onClick: () => remove([row]) },
+                          ],
+                        }}
+                      >
+                        <MoreOutlined className="row-action-trigger" />
+                      </Dropdown>
+                    </div>
+                  </div>
+                  <ClientTrafficCell compact up={row.up} down={row.down} total={row.totalBytes} enabled={row.enable} />
+                </div>
+              );
+            })}
+            {filtered.length > pageSize && (
+              <Space className="card-pagination">
+                <Pagination
+                  size="small"
+                  current={current}
+                  pageSize={pageSize}
+                  total={filtered.length}
+                  onChange={(p, s) => { setPage(p); setPageSize(s); }}
+                />
+              </Space>
+            )}
+          </div>
+        </Card>
+      </Col>
+
+      {form !== null && <ClientModal me={me} client={form === 'new' ? null : form} onClose={() => setForm(null)} reload={reload} tr={tr} />}
+      {bulkAdd && <BulkAddModal me={me} onClose={() => setBulkAdd(false)} reload={reload} tr={tr} />}
+      {adjust && (
+        <AdjustModal
+          count={selected.length}
+          tr={tr}
+          onClose={() => setAdjust(false)}
+          apply={(addDays, addGB) => each(selected, (c) => `clients/update/${c.id}`, (c) => ({
+            addDays,
+            // An unlimited client stays unlimited.
+            ...(c.totalBytes > 0 && addGB ? { totalBytes: Math.max(c.totalBytes + Math.round(addGB * GB), 1) } : {}),
+          }))}
+        />
+      )}
+      {info !== null && clients.some((c) => c.id === info) && (
+        <InfoModal me={me} client={clients.find((c) => c.id === info)!} onClose={() => setInfo(null)} tr={tr} />
+      )}
+      {links !== null && <LinksModal clients={links} onClose={() => setLinks(null)} />}
+    </Row>
   );
 }

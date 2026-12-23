@@ -49,7 +49,33 @@ func (a *resellerClients) changed(needRestart bool) {
 func (a *resellerClients) list(c *gin.Context) {
 	if row := a.signedIn(c); row != nil {
 		clients, err := reseller.Clients(row.Id)
-		reply(c, clients, err)
+		if err != nil {
+			reply(c, nil, err)
+			return
+		}
+		online := a.inboundService.GetOnlineClients()
+		for i := range clients {
+			clients[i].Online = slices.Contains(online, clients[i].Email)
+			clients[i].InboundIds, err = a.clientService.GetInboundIdsForRecord(clients[i].RecordId)
+			if err != nil {
+				reply(c, nil, err)
+				return
+			}
+		}
+		reply(c, clients, nil)
+	}
+}
+
+// expiryFor turns a day count into an expiry: a delayed one is negative and
+// starts counting at the first connection, zero never expires.
+func expiryFor(days int, delayed bool) int64 {
+	switch {
+	case days <= 0:
+		return 0
+	case delayed:
+		return -int64(days) * 86_400_000
+	default:
+		return time.Now().AddDate(0, 0, days).UnixMilli()
 	}
 }
 
@@ -62,6 +88,8 @@ func (a *resellerClients) add(c *gin.Context) {
 		Name       string `json:"name"`
 		TotalBytes int64  `json:"totalBytes"`
 		Days       int    `json:"days"`
+		Delayed    bool   `json:"delayed"`
+		Comment    string `json:"comment"`
 		Inbounds   []int  `json:"inbounds"`
 	}
 	if err := c.ShouldBindJSON(&form); err != nil {
@@ -76,21 +104,17 @@ func (a *resellerClients) add(c *gin.Context) {
 	case !reseller.ValidName(form.Name):
 		reply(c, nil, localized(c, "نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -", "user name: 3-32 characters, letters, digits, _ . -"))
 		return
-	case form.TotalBytes < 0 || form.Days < 0 || form.Days > 3650:
+	case form.TotalBytes < 0 || form.Days < 0 || form.Days > 3650 || len(form.Comment) > 500:
 		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
 		return
 	case !account.CanUse(form.Inbounds...):
 		reply(c, nil, localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound"))
 		return
 	}
-	var expiry int64
-	if form.Days > 0 {
-		expiry = time.Now().AddDate(0, 0, form.Days).UnixMilli()
-	}
 	payload := &service.ClientCreatePayload{
 		Client: model.Client{
 			Email: form.Name, SubID: uuid.NewString(), Enable: true,
-			TotalGB: form.TotalBytes, ExpiryTime: expiry,
+			TotalGB: form.TotalBytes, ExpiryTime: expiryFor(form.Days, form.Delayed), Comment: form.Comment,
 		},
 		InboundIds: slices.Clone(form.Inbounds),
 	}
@@ -116,11 +140,17 @@ func (a *resellerClients) update(c *gin.Context) {
 	if row == nil {
 		return
 	}
+	// Omitted fields keep their value.
 	var form struct {
-		TotalBytes int64 `json:"totalBytes"`
-		// Days restarts the expiry from now; omitted keeps it, 0 removes it.
-		Days   *int `json:"days"`
-		Enable bool `json:"enable"`
+		TotalBytes *int64 `json:"totalBytes"`
+		// Days restarts the expiry from now, 0 removes it.
+		Days    *int `json:"days"`
+		Delayed bool `json:"delayed"`
+		// AddDays extends an existing expiry and leaves a client without one alone.
+		AddDays  int     `json:"addDays"`
+		Comment  *string `json:"comment"`
+		Enable   *bool   `json:"enable"`
+		Inbounds []int   `json:"inbounds"`
 	}
 	id, err := strconv.Atoi(c.Param("id"))
 	if err == nil {
@@ -130,13 +160,18 @@ func (a *resellerClients) update(c *gin.Context) {
 		reply(c, nil, err)
 		return
 	}
-	if form.TotalBytes < 0 || (form.Days != nil && (*form.Days < 0 || *form.Days > 3650)) {
+	if (form.TotalBytes != nil && *form.TotalBytes < 0) || (form.Days != nil && (*form.Days < 0 || *form.Days > 3650)) ||
+		form.AddDays < -3650 || form.AddDays > 3650 || (form.Comment != nil && len(*form.Comment) > 500) {
 		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
 		return
 	}
 	account := reseller.AccountOf(row)
-	if form.Enable && !account.Active(time.Now()) {
+	if form.Enable != nil && *form.Enable && !account.Active(time.Now()) {
 		reply(c, nil, localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired"))
+		return
+	}
+	if len(form.Inbounds) > 0 && !account.CanUse(form.Inbounds...) {
+		reply(c, nil, localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound"))
 		return
 	}
 
@@ -153,15 +188,97 @@ func (a *resellerClients) update(c *gin.Context) {
 		return
 	}
 	updated := record.ToClient()
-	updated.TotalGB, updated.Enable = form.TotalBytes, form.Enable
-	if form.Days != nil {
-		updated.ExpiryTime = 0
-		if *form.Days > 0 {
-			updated.ExpiryTime = time.Now().AddDate(0, 0, *form.Days).UnixMilli()
-		}
+	if form.TotalBytes != nil {
+		updated.TotalGB = *form.TotalBytes
+	}
+	if form.Comment != nil {
+		updated.Comment = *form.Comment
+	}
+	if form.Enable != nil {
+		updated.Enable = *form.Enable
+	}
+	switch {
+	case form.Days != nil:
+		updated.ExpiryTime = expiryFor(*form.Days, form.Delayed)
+	case updated.ExpiryTime > 0:
+		updated.ExpiryTime += int64(form.AddDays) * 86_400_000
+	case updated.ExpiryTime < 0:
+		updated.ExpiryTime = min(updated.ExpiryTime-int64(form.AddDays)*86_400_000, -86_400_000)
 	}
 	needRestart, err := a.clientService.UpdateByEmail(&a.inboundService, client.Email, *updated)
+	if err == nil && len(form.Inbounds) > 0 {
+		var restart bool
+		restart, err = a.moveClient(client, form.Inbounds, account)
+		needRestart = needRestart || restart
+	}
 	a.changed(needRestart)
+	reply(c, nil, err)
+}
+
+// moveClient attaches and detaches to match wanted. Inbounds the reseller is not
+// allowed to use were put there by the admin and are left alone.
+func (a *resellerClients) moveClient(client *reseller.Client, wanted []int, account reseller.Account) (bool, error) {
+	current, err := a.clientService.GetInboundIdsForRecord(client.RecordId)
+	if err != nil {
+		return false, err
+	}
+	var attach, detach []int
+	for _, id := range wanted {
+		if !slices.Contains(current, id) {
+			attach = append(attach, id)
+		}
+	}
+	for _, id := range current {
+		if !slices.Contains(wanted, id) && account.CanUse(id) {
+			detach = append(detach, id)
+		}
+	}
+	needRestart := false
+	// Attach first, so the client is never left without an inbound.
+	if len(attach) > 0 {
+		if needRestart, err = a.clientService.AttachByEmail(&a.inboundService, client.Email, attach); err != nil {
+			return needRestart, err
+		}
+	}
+	if len(detach) > 0 {
+		restart, err := a.clientService.DetachByEmailMany(&a.inboundService, client.Email, detach)
+		return needRestart || restart, err
+	}
+	return needRestart, nil
+}
+
+func (a *resellerClients) reset(c *gin.Context) {
+	row := a.signedIn(c)
+	if row == nil {
+		return
+	}
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	// A reset switches the client back on.
+	if !reseller.AccountOf(row).Active(time.Now()) {
+		reply(c, nil, localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired"))
+		return
+	}
+	reseller.Lock.Lock()
+	defer reseller.Lock.Unlock()
+	// The reseller's usage keeps what the client used before the reset.
+	if err := reseller.Settle(); err != nil {
+		reply(c, nil, err)
+		return
+	}
+	client, err := reseller.Owned(row.Id, id)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	needRestart, err := a.clientService.ResetTrafficByEmail(&a.inboundService, client.Email)
+	a.changed(needRestart)
+	if err == nil {
+		err = reseller.Rewind(client.Id)
+	}
 	reply(c, nil, err)
 }
 

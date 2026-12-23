@@ -49,6 +49,7 @@ func NewResellerController(g *gin.RouterGroup) {
 	r.POST("/clients/add", limit, csrfUnlessBearer, clients.add)
 	r.POST("/clients/update/:id", limit, csrfUnlessBearer, clients.update)
 	r.POST("/clients/del/:id", csrfUnlessBearer, clients.del)
+	r.POST("/clients/reset/:id", csrfUnlessBearer, clients.reset)
 
 	base := &BaseController{}
 	r.GET("/admin", base.checkLogin, func(c *gin.Context) {
