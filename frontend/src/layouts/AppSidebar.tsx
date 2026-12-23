@@ -21,6 +21,7 @@ import {
   MoonOutlined,
   SafetyOutlined,
   SettingOutlined,
+  ShopOutlined,
   SunOutlined,
   SwapOutlined,
   SendOutlined,
@@ -40,8 +41,9 @@ const SIDEBAR_COLLAPSED_KEY = 'isSidebarCollapsed';
 const CHANNEL_URL = 'https://t.me/VoidSecurity13';
 const REPO_URL = 'https://github.com/MHSanaei/3x-ui';
 const LOGOUT_KEY = '__logout__';
+const RESELLER_KEY = '__reseller__';
 
-type IconName = 'dashboard' | 'inbound' | 'team' | 'groups' | 'setting' | 'tool' | 'cluster' | 'logout' | 'apidocs' | 'outbound';
+type IconName = 'dashboard' | 'inbound' | 'team' | 'groups' | 'setting' | 'tool' | 'cluster' | 'logout' | 'apidocs' | 'outbound' | 'reseller';
 
 const iconByName: Record<IconName, ComponentType> = {
   dashboard: DashboardOutlined,
@@ -54,6 +56,7 @@ const iconByName: Record<IconName, ComponentType> = {
   logout: LogoutOutlined,
   apidocs: ApiOutlined,
   outbound: UploadOutlined,
+  reseller: ShopOutlined,
 };
 
 function readCollapsed(): boolean {
@@ -174,6 +177,7 @@ export default function AppSidebar() {
     { key: '/inbounds', icon: 'inbound', title: t('menu.inbounds') },
     { key: '/clients', icon: 'team', title: t('menu.clients') },
     { key: '/groups', icon: 'groups', title: t('menu.groups') },
+    { key: RESELLER_KEY, icon: 'reseller', title: t('menu.reseller') },
     { key: '/nodes', icon: 'cluster', title: t('menu.nodes') },
     { key: '/xray#outbound', icon: 'outbound', title: t('pages.xray.Outbounds') },
     { key: '/settings', icon: 'setting', title: t('menu.settings') },
@@ -241,6 +245,11 @@ export default function AppSidebar() {
     if (key === LOGOUT_KEY) {
       await HttpUtil.post('/logout');
       window.location.href = window.X_UI_BASE_PATH || '/';
+      return;
+    }
+    // The reseller page is served by the panel itself, outside the SPA router.
+    if (key === RESELLER_KEY) {
+      window.location.href = `${window.X_UI_BASE_PATH || '/'}reseller/admin`;
       return;
     }
     navigate(key);

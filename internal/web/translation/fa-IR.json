@@ -113,7 +113,8 @@
     "apiDocs": "مستندات API",
     "logout": "خروج",
     "link": "مدیریت",
-    "donate": "حمایت مالی"
+    "donate": "حمایت مالی",
+    "reseller": "نمایندگی"
   },
   "pages": {
     "login": {
@@ -642,7 +643,9 @@
           "requestHeader": "سربرگ درخواست",
           "responseHeader": "سربرگ پاسخ"
         }
-      }
+      },
+      "multiplier": "ضریب",
+      "multiplierHint": "عدد ۲ یعنی هر ۱ گیگ مصرف، ۲ گیگ حساب می‌شود. با ذخیره، Xray ری‌استارت می‌شود."
     },
     "clients": {
       "tabBasics": "پایه",

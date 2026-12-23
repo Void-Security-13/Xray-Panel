@@ -28,6 +28,7 @@ import { HttpUtil } from '@/utils';
 
 import { buildRowActionsMenu } from './RowActions';
 import { useInboundColumns } from './useInboundColumns';
+import { useInboundMultipliers } from './useInboundMultipliers';
 import InboundStatsModal from './InboundStatsModal';
 import type { DBInboundRecord, GeneralAction, InboundListProps, RowAction } from './types';
 import './InboundList.css';
@@ -118,7 +119,10 @@ export default function InboundList({
     if (ok) setSelectedRowKeys([]);
   }, [onBulkDelete, selectedRowKeys]);
 
+  const { multiplierTag, multiplierModal } = useInboundMultipliers(dbInbounds.length);
+
   const columns = useInboundColumns({
+    multiplierTag,
     hasAnyRemark,
     hasAnySubSortIndex,
     hasActiveNode,
@@ -214,6 +218,7 @@ export default function InboundList({
                     />
                     <span className="card-id">#{record.id}</span>
                     <span className="tag-name">{record.remark}</span>
+                    {multiplierTag(record.id)}
                     <div className="card-actions" onClick={(e) => e.stopPropagation()}>
                       <Tooltip title={t('pages.inbounds.inboundInfo')}>
                         <InfoCircleOutlined className="row-action-trigger" onClick={() => setStatsRecord(record)} />
@@ -264,6 +269,8 @@ export default function InboundList({
           />
         )}
       </Space>
+
+      {multiplierModal}
 
       <InboundStatsModal
         open={isMobile && !!statsRecord}

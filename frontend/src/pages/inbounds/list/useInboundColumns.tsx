@@ -20,6 +20,7 @@ import {
 import type { ClientCountEntry, DBInboundRecord, RowAction } from './types';
 
 interface UseInboundColumnsParams {
+  multiplierTag: (id: number) => ReactElement | null;
   hasAnyRemark: boolean;
   hasAnySubSortIndex: boolean;
   hasActiveNode: boolean;
@@ -43,6 +44,7 @@ export function useInboundColumns({
   trafficDiff,
   onRowAction,
   onSwitchEnable,
+  multiplierTag,
 }: UseInboundColumnsParams): TableColumnType<DBInboundRecord>[] {
   const { t } = useTranslation();
   const { datepicker } = useDatepicker();
@@ -130,6 +132,13 @@ export function useInboundColumns({
     }
 
     cols.push(
+      {
+        title: t('pages.inbounds.multiplier'),
+        key: 'multiplier',
+        align: 'center',
+        width: 50,
+        render: (_, record) => multiplierTag(record.id),
+      },
       {
         title: t('pages.inbounds.port'),
         dataIndex: 'port',
@@ -283,5 +292,5 @@ export function useInboundColumns({
     );
 
     return cols;
-  }, [t, hasAnyRemark, hasAnySubSortIndex, hasActiveNode, nodesById, clientCount, subEnable, expireDiff, trafficDiff, datepicker, onRowAction, onSwitchEnable]);
+  }, [t, hasAnyRemark, hasAnySubSortIndex, hasActiveNode, nodesById, clientCount, subEnable, expireDiff, trafficDiff, datepicker, onRowAction, onSwitchEnable, multiplierTag]);
 }

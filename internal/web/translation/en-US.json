@@ -113,7 +113,8 @@
     "apiDocs": "API Docs",
     "logout": "Log Out",
     "link": "Manage",
-    "donate": "Donate"
+    "donate": "Donate",
+    "reseller": "Reseller"
   },
   "pages": {
     "login": {
@@ -643,7 +644,9 @@
           "requestHeader": "Request Header",
           "responseHeader": "Response Header"
         }
-      }
+      },
+      "multiplier": "Multiplier",
+      "multiplierHint": "2 means every 1 GB used is counted as 2 GB. Saving restarts Xray."
     },
     "clients": {
       "tabBasics": "Basics",
