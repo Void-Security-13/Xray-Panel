@@ -81,7 +81,7 @@ function DonateButton({ ariaLabel }: { ariaLabel: string }) {
 
 const WALLET_ADDRESS = 'TD4APpTtda8uSoUEc6cHurnmoAZ6f1g29k';
 
-function WalletButton() {
+function WalletButton({ collapsed }: { collapsed?: boolean }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const fa = i18n.language === 'fa-IR';
@@ -96,6 +96,7 @@ function WalletButton() {
         onClick={() => setOpen(true)}
       >
         <WalletOutlined aria-hidden />
+        {!collapsed && <span>{label}</span>}
       </button>
       {open && (
         <Modal open={open} title={label} footer={null} onCancel={() => setOpen(false)}>
@@ -309,8 +310,8 @@ export default function AppSidebar() {
           onClick={onMenuClick}
         />
         <div className="sider-footer">
+          <WalletButton collapsed={collapsed} />
           <VersionBadge version={panelVersion} collapsed={collapsed} />
-          <WalletButton />
         </div>
       </Layout.Sider>
 
@@ -369,8 +370,8 @@ export default function AppSidebar() {
           onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <div className="drawer-footer">
-          <VersionBadge version={panelVersion} />
           <WalletButton />
+          <VersionBadge version={panelVersion} />
         </div>
       </Drawer>
 

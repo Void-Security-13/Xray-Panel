@@ -61,7 +61,6 @@ export default function ResellerPage() {
   const [inbounds, setInbounds] = useState<Inbound[]>([]);
   const [editing, setEditing] = useState<Reseller | null>(null);
   const [share, setShare] = useState('');
-  const [unbind, setUnbind] = useState('');
 
   const load = useCallback(async () => {
     const msg = await HttpUtil.get<{ resellers: Reseller[]; inbounds: Inbound[] }>(`${API}/list`, undefined, { silent: true });
@@ -126,11 +125,6 @@ export default function ResellerPage() {
       stop();
       load();
     }
-  };
-
-  const releaseDevices = async () => {
-    const msg = await HttpUtil.post(`${API}/devices/reset`, { email: unbind.trim() }, JSON_HEADERS);
-    if (msg.success) messageApi.success(tr('دستگاه‌ها آزاد شدند', 'Devices released'));
   };
 
   const classes = ['groups-page', isDark ? 'is-dark' : '', isUltra ? 'is-ultra' : ''].filter(Boolean).join(' ');
@@ -214,13 +208,6 @@ export default function ResellerPage() {
                   </Space>
                 </Card>
               ))}
-
-              <Card title={tr('آزاد کردن دستگاه‌های یک کاربر', 'Release the devices of a user')}>
-                <Space.Compact style={{ width: '100%' }}>
-                  <Input dir="ltr" value={unbind} onChange={(e) => setUnbind(e.target.value)} placeholder={tr('نام کاربر', 'User name')} />
-                  <Button type="primary" disabled={!unbind.trim()} onClick={releaseDevices}>{tr('آزاد کن', 'Release')}</Button>
-                </Space.Compact>
-              </Card>
             </Space>
           </Layout.Content>
         </Layout>

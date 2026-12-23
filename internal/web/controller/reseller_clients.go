@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/device"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -63,7 +62,6 @@ func (a *resellerClients) add(c *gin.Context) {
 		Name       string `json:"name"`
 		TotalBytes int64  `json:"totalBytes"`
 		Days       int    `json:"days"`
-		Devices    int    `json:"devices"`
 		Inbounds   []int  `json:"inbounds"`
 	}
 	if err := c.ShouldBindJSON(&form); err != nil {
@@ -78,7 +76,7 @@ func (a *resellerClients) add(c *gin.Context) {
 	case !reseller.ValidName(form.Name):
 		reply(c, nil, localized(c, "نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -", "user name: 3-32 characters, letters, digits, _ . -"))
 		return
-	case form.TotalBytes < 0 || form.Days < 0 || form.Days > 3650 || form.Devices < 0:
+	case form.TotalBytes < 0 || form.Days < 0 || form.Days > 3650:
 		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
 		return
 	case !account.CanUse(form.Inbounds...):
@@ -92,7 +90,7 @@ func (a *resellerClients) add(c *gin.Context) {
 	payload := &service.ClientCreatePayload{
 		Client: model.Client{
 			Email: form.Name, SubID: uuid.NewString(), Enable: true,
-			TotalGB: form.TotalBytes, ExpiryTime: expiry, LimitIP: form.Devices,
+			TotalGB: form.TotalBytes, ExpiryTime: expiry,
 		},
 		InboundIds: slices.Clone(form.Inbounds),
 	}
@@ -139,34 +137,6 @@ func (a *resellerClients) del(c *gin.Context) {
 	a.changed(needRestart)
 	if err == nil {
 		err = reseller.Drop(client.Id)
-	}
-	reply(c, nil, err)
-}
-
-func (a *resellerClients) resetDevices(c *gin.Context) {
-	row := a.signedIn(c)
-	if row == nil {
-		return
-	}
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
-		reply(c, nil, err)
-		return
-	}
-	client, err := reseller.Owned(row.Id, id)
-	if err == nil {
-		err = device.Reset(client.Email)
-	}
-	reply(c, nil, err)
-}
-
-func resetAnyDevices(c *gin.Context) {
-	var form struct {
-		Email string `json:"email"`
-	}
-	err := c.ShouldBindJSON(&form)
-	if err == nil {
-		err = device.Reset(form.Email)
 	}
 	reply(c, nil, err)
 }

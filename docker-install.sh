@@ -42,6 +42,30 @@ ask_port() {
   done
 }
 
+# The panel only drops a file; this host unit is what runs the fixed update command.
+watch_updates() {
+  has systemctl && [ -d /run/systemd/system ] || return 0
+  cat >/etc/systemd/system/void-update.service <<UNIT
+[Unit]
+Description=Update Void Security 13
+[Service]
+Type=oneshot
+Environment=HOME=$HOME
+ExecStartPre=/bin/rm -f $DIR/db/update-request
+ExecStart=/bin/sh -c 'curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh'
+UNIT
+  cat >/etc/systemd/system/void-update.path <<UNIT
+[Unit]
+Description=Watch for a Void Security 13 update request
+[Path]
+PathExists=$DIR/db/update-request
+[Install]
+WantedBy=multi-user.target
+UNIT
+  rm -f db/update-request
+  systemctl daemon-reload && systemctl enable --now void-update.path && touch db/.self-update
+}
+
 random() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1"; }
 
 xui() { docker compose run --rm --no-deps --entrypoint /app/x-ui 3xui "$@"; }
@@ -86,6 +110,7 @@ Password: $PASSWORD"
     xui setting -port "$PORT"
   fi
   docker compose up -d --no-build
+  watch_updates
   printf '#!/bin/sh\nexec docker exec -it 3xui_app x-ui "$@"\n' > /usr/local/bin/void && chmod +x /usr/local/bin/void
   echo "Done. Type void for the menu."
   if [ -n "$LOGIN" ]; then echo "$LOGIN"; fi

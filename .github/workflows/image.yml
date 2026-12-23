@@ -28,6 +28,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          build-args: VOID_BUILD=${{ github.sha }}
           outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
           platforms: linux/amd64,linux/arm64
           tags: ghcr.io/void-security-13/xray-panel:3.3.1

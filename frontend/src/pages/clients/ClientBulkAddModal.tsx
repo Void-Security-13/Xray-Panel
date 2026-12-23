@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 
 import { RandomUtil, SizeFormatter } from '@/utils';
+import { DEVICE_LIMIT_ENABLED } from '@/lib/features';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { TLS_FLOW_CONTROL } from '@/schemas/primitives';
 import { DateTimePicker, SelectAllClearButtons } from '@/components/form';
@@ -310,9 +311,11 @@ export default function ClientBulkAddModal({
             </Form.Item>
           )}
 
+          {DEVICE_LIMIT_ENABLED && (
           <Form.Item label={t('pages.clients.limitIp')}>
             <InputNumber value={form.limitIp} min={0} onChange={(v) => update('limitIp', Number(v) || 0)} />
           </Form.Item>
+          )}
 
           <Form.Item label={t('pages.clients.totalGB')}>
             <InputNumber value={form.totalGB} min={0} step={1} onChange={(v) => update('totalGB', Number(v) || 0)} />

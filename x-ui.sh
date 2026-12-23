@@ -3005,7 +3005,6 @@ show_menu() {
 │────────────────────────────────────────────────│
 │  ${green}19.${plain} SSL Certificate Management                │
 │  ${green}20.${plain} Cloudflare SSL Certificate                │
-│  ${green}21.${plain} IP Limit Management                       │
 │  ${green}22.${plain} Firewall Management                       │
 │  ${green}23.${plain} SSH Port Forwarding Management            │
 │────────────────────────────────────────────────│

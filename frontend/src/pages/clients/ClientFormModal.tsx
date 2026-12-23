@@ -22,6 +22,7 @@ import { EyeOutlined, ReloadOutlined, RetweetOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { HttpUtil, RandomUtil } from '@/utils';
+import { DEVICE_LIMIT_ENABLED } from '@/lib/features';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { DateTimePicker, SelectAllClearButtons } from '@/components/form';
 import { TLS_FLOW_CONTROL } from '@/schemas/primitives';
@@ -494,6 +495,7 @@ export default function ClientFormModal({
                             onChange={(v) => update('totalGB', Number(v) || 0)} />
                         </Form.Item>
                       </Col>
+                      {DEVICE_LIMIT_ENABLED && (
                       <Col xs={24} md={6}>
                         <Form.Item label={t('pages.clients.limitIp')} tooltip={t('pages.clients.limitIpDesc')}>
                           <Space.Compact style={{ display: 'flex' }}>
@@ -509,6 +511,7 @@ export default function ClientFormModal({
                           </Space.Compact>
                         </Form.Item>
                       </Col>
+                      )}
                     </Row>
 
                     <Row gutter={16}>

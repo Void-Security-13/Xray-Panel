@@ -283,10 +283,18 @@ body.dark .ant-drawer-body .drawer-menu .ant-menu-item-group-list {
 }
 
 .sidebar-wallet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
   border: none;
-  background: transparent;
-  color: var(--ant-color-primary);
-  font-size: 18px;
+  border-radius: 8px;
+  background: var(--ant-color-primary);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
-  padding: 6px;
+  padding: 10px;
+  margin-bottom: 4px;
 }

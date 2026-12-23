@@ -33,7 +33,6 @@ label{display:block;margin:6px 0}
 <input id="name" placeholder="نام کاربر (انگلیسی)" data-en-ph="User name (Latin letters)" dir="ltr" required autocomplete="off">
 <input id="gb" type="number" min="0" step="any" placeholder="حجم به گیگ (۰ = نامحدود)" data-en-ph="Traffic in GB (0 = unlimited)">
 <input id="days" type="number" min="0" step="1" placeholder="اعتبار به روز (۰ = بدون انقضا)" data-en-ph="Valid for days (0 = no expiry)">
-<input id="devices" type="number" min="0" step="1" placeholder="تعداد دستگاه (۰ = نامحدود)" data-en-ph="Devices (0 = unlimited)">
 <div id="inbounds"></div>
 <button data-en="Create user">ساخت کاربر</button>
 </form>
@@ -104,11 +103,6 @@ async function loadClients() {
     const card = el('div', undefined, 'card');
     const links = el('button', t('لینک‌ها', 'Links'));
     const remove = el('button', t('حذف', 'Delete'));
-    const unbind = el('button', t('آزاد کردن دستگاه‌ها', 'Release devices'));
-    unbind.addEventListener('click', async () => {
-      const data = await post('clients/reset/' + c.id);
-      $('msg').textContent = data.success ? t('دستگاه‌ها آزاد شدند', 'Devices released') : data.msg;
-    });
     const out = el('div');
     links.addEventListener('click', async () => {
       const data = await (await fetch('clients/links/' + c.id, {cache: 'no-store'})).json();
@@ -130,7 +124,7 @@ async function loadClients() {
     });
     const usage = (c.usedBytes / GB).toFixed(2) + ' / ' + (c.totalBytes ? (c.totalBytes / GB).toFixed(1) + ' GB' : t('نامحدود', 'unlimited'));
     const expiry = c.expiryMs > 0 ? new Date(c.expiryMs).toLocaleDateString(FA ? 'fa-IR' : 'en-GB') : t('بدون انقضا', 'no expiry');
-    card.append(el('p', c.email + (c.enable ? '' : t(' (قطع)', ' (off)'))), el('p', usage + ' — ' + expiry), links, ' ', unbind, ' ', remove, out);
+    card.append(el('p', c.email + (c.enable ? '' : t(' (قطع)', ' (off)'))), el('p', usage + ' — ' + expiry), links, ' ', remove, out);
     return card;
   }));
 }
@@ -147,7 +141,6 @@ $('add').addEventListener('submit', async (event) => {
     name: $('name').value.trim(),
     totalBytes: Math.round(Number($('gb').value) * GB),
     days: Number($('days').value),
-    devices: Number($('devices').value),
     inbounds: [...$('inbounds').querySelectorAll('input:checked')].map((b) => Number(b.value)),
   });
   $('msg').textContent = res.success ? t('کاربر ساخته شد', 'User created') : res.msg;

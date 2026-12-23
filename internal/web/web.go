@@ -285,8 +285,6 @@ func (s *Server) startTask(restartXray bool) {
 	s.cron.AddJob("@every 10s", mtJob)
 	go mtJob.Run()
 
-	// check client ips from log file every 10 sec
-	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())
 	s.cron.AddJob("@every 30s", job.NewResellerJob())
 
 	s.cron.AddJob("@every 5s", job.NewNodeHeartbeatJob())

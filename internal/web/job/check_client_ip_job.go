@@ -1,8 +1,8 @@
 package job
 
 import (
-	"cmp"
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"

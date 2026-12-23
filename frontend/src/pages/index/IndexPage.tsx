@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -46,7 +46,9 @@ import { LazyMount } from '@/components/utility';
 import { setMessageInstance } from '@/utils/messageBus';
 import StatusCard from './StatusCard';
 import XrayStatusCard from './XrayStatusCard';
+import type { PanelUpdateInfo } from './PanelUpdateModal';
 const JsonEditor = lazy(() => import('@/components/form/JsonEditor'));
+const PanelUpdateModal = lazy(() => import('./PanelUpdateModal'));
 const LogModal = lazy(() => import('./LogModal'));
 const BackupModal = lazy(() => import('./BackupModal'));
 const SystemHistoryModal = lazy(() => import('./SystemHistoryModal'));
@@ -64,12 +66,18 @@ export default function IndexPage() {
   useEffect(() => { setMessageInstance(messageApi); }, [messageApi]);
 
   const [accessLogEnable, setAccessLogEnable] = useState(false);
+  const [panelUpdateInfo, setPanelUpdateInfo] = useState<PanelUpdateInfo>({
+    currentVersion: '',
+    latestVersion: '',
+    updateAvailable: false,
+  });
 
   const basePath = window.X_UI_BASE_PATH || '';
 
   const [showIp, setShowIp] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [panelUpdateOpen, setPanelUpdateOpen] = useState(false);
   const [sysHistoryOpen, setSysHistoryOpen] = useState(false);
   const [xrayMetricsOpen, setXrayMetricsOpen] = useState(false);
   const [xrayLogsOpen, setXrayLogsOpen] = useState(false);
@@ -83,9 +91,15 @@ export default function IndexPage() {
     HttpUtil.post<{ accessLogEnable?: boolean }>('/panel/api/setting/defaultSettings').then((msg) => {
       if (msg?.success && msg.obj) setAccessLogEnable(!!msg.obj.accessLogEnable);
     });
+    HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo').then((msg) => {
+      if (msg?.success && msg.obj) setPanelUpdateInfo(msg.obj);
+    });
   }, []);
 
-  const displayVersion = window.X_UI_CUR_VER || '?';
+  const displayVersion = useMemo(
+    () => panelUpdateInfo.currentVersion || window.X_UI_CUR_VER || '?',
+    [panelUpdateInfo.currentVersion],
+  );
 
   const setBusy = useCallback(
     ({ busy, tip }: { busy: boolean; tip?: string }) => {
@@ -104,6 +118,10 @@ export default function IndexPage() {
     await HttpUtil.post('/panel/api/server/restartXrayService');
     await refresh();
   }, [refresh]);
+
+  function openPanelVersion() {
+    setPanelUpdateOpen(true);
+  }
 
   async function openConfig() {
     setLoading(true);
@@ -196,7 +214,13 @@ export default function IndexPage() {
                       title={
                         <Space>
                           <span>Void Security 13</span>
-                          {isMobile && displayVersion && <Tag color="green">{`v${displayVersion}`}</Tag>}
+                          {isMobile && displayVersion && (
+                            <Tag color={panelUpdateInfo.updateAvailable ? 'orange' : 'green'}>
+                              {panelUpdateInfo.updateAvailable
+                                ? `v${panelUpdateInfo.latestVersion}`
+                                : `v${displayVersion}`}
+                            </Tag>
+                          )}
                         </Space>
                       }
                       hoverable
@@ -205,6 +229,20 @@ export default function IndexPage() {
                           <SendOutlined />
                           {!isMobile && <span> @VoidSecurity13</span>}
                         </a>,
+                        <Space
+                          key="panel-version"
+                          className={`action ${panelUpdateInfo.updateAvailable ? 'action-update' : ''}`}
+                          onClick={openPanelVersion}
+                        >
+                          <CloudDownloadOutlined />
+                          {!isMobile && (
+                            <span>
+                              {panelUpdateInfo.updateAvailable
+                                ? `${t('update')} ${panelUpdateInfo.latestVersion}`
+                                : `v${displayVersion}`}
+                            </span>
+                          )}
+                        </Space>,
                       ]}
                     />
                   </Col>
@@ -388,6 +426,14 @@ export default function IndexPage() {
           </Layout.Content>
         </Layout>
 
+        <LazyMount when={panelUpdateOpen}>
+          <PanelUpdateModal
+            open={panelUpdateOpen}
+            info={panelUpdateInfo}
+            onClose={() => setPanelUpdateOpen(false)}
+            onBusy={setBusy}
+          />
+        </LazyMount>
         <LazyMount when={logsOpen}>
           <LogModal open={logsOpen} onClose={() => setLogsOpen(false)} />
         </LazyMount>

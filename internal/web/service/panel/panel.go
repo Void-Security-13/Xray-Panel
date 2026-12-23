@@ -1,7 +1,9 @@
 package panel
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"runtime"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
 // PanelService provides business logic for panel management operations.
@@ -47,16 +50,71 @@ func (s *PanelService) RestartPanel(delay time.Duration) error {
 	return nil
 }
 
-// GetUpdateInfo reports the running version as the newest one: the panel is updated
-// by running the install command again.
+const (
+	latestBuildURL = "https://api.github.com/repos/Void-Security-13/Xray-Panel/actions/workflows/image.yml/runs" +
+		"?branch=v3.3.1-void&status=success&per_page=1"
+	installCommand = "curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+)
+
+// The installer creates the marker when the host watches for the request file.
+var (
+	updateMarker  = "/etc/x-ui/.self-update"
+	updateRequest = "/etc/x-ui/update-request"
+)
+
+// GetUpdateInfo compares the running build with the last image published for this panel.
 func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
-	current := config.GetVersion()
-	return &PanelUpdateInfo{CurrentVersion: current, LatestVersion: current}, nil
+	latest, err := fetchLatestBuild()
+	if err != nil {
+		return nil, err
+	}
+	return updateInfo(config.GetVersion(), os.Getenv("VOID_BUILD"), latest), nil
 }
 
-// StartUpdate is not available from the web panel.
+func updateInfo(version, build, latest string) *PanelUpdateInfo {
+	label := func(commit string) string {
+		if len(commit) < 7 {
+			return version
+		}
+		return version + "+" + commit[:7]
+	}
+	return &PanelUpdateInfo{
+		CurrentVersion:  label(build),
+		LatestVersion:   label(latest),
+		UpdateAvailable: build != "" && latest != "" && build != latest,
+	}
+}
+
+func fetchLatestBuild() (string, error) {
+	client := (&service.SettingService{}).NewProxiedHTTPClient(10 * time.Second)
+	resp, err := client.Get(latestBuildURL)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitHub API returned status %d", resp.StatusCode)
+	}
+	var runs struct {
+		WorkflowRuns []struct {
+			HeadSha string `json:"head_sha"`
+		} `json:"workflow_runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&runs); err != nil {
+		return "", err
+	}
+	if len(runs.WorkflowRuns) == 0 {
+		return "", fmt.Errorf("no published build found")
+	}
+	return runs.WorkflowRuns[0].HeadSha, nil
+}
+
+// StartUpdate asks the host to run the installer; the container can not replace itself.
 func (s *PanelService) StartUpdate() error {
-	return fmt.Errorf("update the panel by running the install command again")
+	if _, err := os.Stat(updateMarker); err != nil {
+		return fmt.Errorf("run this on the server to update: %s", installCommand)
+	}
+	return os.WriteFile(updateRequest, []byte("update\n"), 0o600)
 }
 
 func isNewerVersion(latest string, current string) bool {

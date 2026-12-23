@@ -28,17 +28,18 @@ export default function PanelUpdateModal({ open, info, onClose, onBusy }: PanelU
   const { t } = useTranslation();
   const [modal, contextHolder] = Modal.useModal();
 
+  // The host downloads the new image first, so wait for the build to change.
   async function pollUntilBack(): Promise<boolean> {
-    await PromiseUtil.sleep(5000);
-    const deadline = Date.now() + 90_000;
+    const deadline = Date.now() + 900_000;
     while (Date.now() < deadline) {
+      await PromiseUtil.sleep(5000);
       try {
-        const r = await axios.get('/panel/api/server/status', { timeout: 2000 });
-        if (r?.data?.success) return true;
+        const r = await axios.get('/panel/api/server/getPanelUpdateInfo', { timeout: 4000 });
+        const current = r?.data?.obj?.currentVersion;
+        if (current && current !== info.currentVersion) return true;
       } catch {
-        /* still restarting */
+        /* restarting */
       }
-      await PromiseUtil.sleep(2000);
     }
     return false;
   }
