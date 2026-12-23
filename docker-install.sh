@@ -26,20 +26,229 @@ install_docker() {
   fi
 }
 
-# The script is usually piped into sh, so the answer comes from the terminal itself.
-ask_port() {
-  PORT=""
-  (: </dev/tty) 2>/dev/null || return 0
-  while :; do
-    printf 'Panel port [Enter = default 2053, or keep the current one]: ' >/dev/tty
-    read -r PORT </dev/tty || PORT=""
-    case $PORT in
-      "") return 0 ;;
-      *[!0-9]* | 0* | ??????*) ;;
-      *) [ "$PORT" -le 65535 ] && return 0 ;;
-    esac
-    echo "Enter a number from 1 to 65535." >/dev/tty
+# The script is usually piped into sh, so answers come from the terminal itself.
+# Without a terminal every question gets its default.
+tty() { (: </dev/tty) 2>/dev/null; }
+
+say() { if tty; then printf '%s\n' "$1" >/dev/tty; fi; }
+
+# ask PROMPT DEFAULT: the answer is left in ANSWER.
+ask() {
+  ANSWER=""
+  if tty; then
+    printf '%s' "$1" >/dev/tty
+    read -r ANSWER </dev/tty || ANSWER=""
+  fi
+  ANSWER=${ANSWER:-$2}
+}
+
+valid_port() {
+  case $1 in "" | *[!0-9]* | 0* | ??????*) return 1 ;; esac
+  [ "$1" -le 65535 ]
+}
+
+ask_database() {
+  PG="" DSN=""
+  say ""
+  say "=== Database ==="
+  say "  1) SQLite     (default, recommended for < 500 clients)"
+  say "  2) PostgreSQL (recommended for many clients or nodes)"
+  ask "Choose [1]: " 1
+  [ "$ANSWER" = 2 ] || return 0
+  say "  1) Install PostgreSQL on this server (recommended)"
+  say "  2) Use an existing PostgreSQL server (enter DSN)"
+  ask "Choose [1]: " 1
+  if [ "$ANSWER" != 2 ]; then
+    PG=local
+    PG_PASS=$(random 24)
+    DSN="postgres://xui:$PG_PASS@127.0.0.1:5432/xui?sslmode=disable"
+    return 0
+  fi
+  PG=external
+  while [ -z "$DSN" ]; do
+    ask "PostgreSQL DSN (postgres://user:pass@host:port/dbname?sslmode=disable): " ""
+    DSN=$ANSWER
   done
+}
+
+ask_port() {
+  PORT=2053
+  ask "Would you like to set the panel port yourself? (otherwise 2053) [y/n]: " n
+  case $ANSWER in [yY]*) ;; *) return 0 ;; esac
+  while :; do
+    ask "Panel port: " 2053
+    if valid_port "$ANSWER"; then PORT=$ANSWER; return 0; fi
+    say "Enter a number from 1 to 65535."
+  done
+}
+
+# docker-compose.override.yml holds what only this server needs.
+write_override() {
+  [ -n "$PG$VOLUMES" ] || return 0
+  {
+    echo "services:"
+    echo "  3xui:"
+    if [ -n "$PG" ]; then
+      echo "    environment:"
+      echo "      XUI_DB_TYPE: postgres"
+      printf "      XUI_DB_DSN: '%s'\n" "$(printf '%s' "$DSN" | sed "s/'/''/g; s/\\\$/\$\$/g")"
+    fi
+    if [ -n "$VOLUMES" ]; then
+      echo "    volumes:"
+      printf '%s' "$VOLUMES"
+    fi
+    if [ "$PG" = local ]; then
+      echo "  postgres:"
+      echo "    environment:"
+      echo "      POSTGRES_PASSWORD: $PG_PASS"
+      echo "    ports:"
+      echo '      - "127.0.0.1:5432:5432"'
+    fi
+  } >docker-compose.override.yml
+  chmod 600 docker-compose.override.yml
+}
+
+start_database() {
+  [ "$PG" = local ] || return 0
+  echo "COMPOSE_PROFILES=postgres" >.env
+  docker compose up -d postgres
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U xui >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  echo "PostgreSQL did not start; is port 5432 already in use?" >&2
+  exit 1
+}
+
+port_busy() { has ss && ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$1\$"; }
+
+# issue_cert NAME acme-arguments...: certificate lands in cert/NAME and renews itself.
+issue_cert() {
+  NAME=$1
+  shift
+  pkg socat cron openssl >/dev/null 2>&1 || pkg socat cronie openssl >/dev/null 2>&1 || true
+  if has systemctl; then systemctl enable --now cron >/dev/null 2>&1 || systemctl enable --now crond >/dev/null 2>&1 || true; fi
+  ACME="$HOME/.acme.sh/acme.sh"
+  [ -x "$ACME" ] || curl -fsSL https://get.acme.sh | sh >/dev/null 2>&1 || return 1
+  ask "Port to use for ACME HTTP-01 listener (default 80): " 80
+  WEBPORT=$ANSWER
+  valid_port "$WEBPORT" || WEBPORT=80
+  while port_busy "$WEBPORT"; do
+    ask "Port $WEBPORT is in use. Enter another one (empty to skip SSL): " ""
+    valid_port "$ANSWER" || return 1
+    WEBPORT=$ANSWER
+  done
+  [ "$WEBPORT" = 80 ] || say "Let's Encrypt still connects on port 80: forward it to $WEBPORT."
+  "$ACME" --issue "$@" --standalone --server letsencrypt --httpport "$WEBPORT" --force || return 1
+  mkdir -p "cert/$NAME"
+  # The reload fails on a first install, before the container exists.
+  "$ACME" --installcert -d "$2" --key-file "$DIR/cert/$NAME/privkey.pem" \
+    --fullchain-file "$DIR/cert/$NAME/fullchain.pem" --reloadcmd "docker restart 3xui_app" || true
+  [ -s "cert/$NAME/privkey.pem" ] && [ -s "cert/$NAME/fullchain.pem" ] || return 1
+  chmod 600 "cert/$NAME/privkey.pem"
+}
+
+use_cert() { xui cert -webCert "$1" -webCertKey "$2"; SCHEME=https; }
+
+mount_path() {
+  d=$(dirname "$1")
+  # A whole system folder would hide the container's own, so only the file then.
+  case $d in
+    /etc/letsencrypt/*) d=/etc/letsencrypt ;;
+    /root/?*) ;;
+    *) d=$1 ;;
+  esac
+  case $VOLUMES in
+    *"- $d:$d:ro"*) ;;
+    *) VOLUMES="$VOLUMES      - $d:$d:ro
+" ;;
+  esac
+}
+
+ask_file() {
+  while :; do
+    ask "$1" ""
+    case $ANSWER in /*) if [ -s "$ANSWER" ]; then return 0; fi ;; esac
+    tty || return 1
+    say "Enter the full path of an existing file."
+  done
+}
+
+setup_ssl() {
+  SCHEME=http
+  # Certificates already in cert/ are reused without asking.
+  for crt in cert/*/fullchain.pem; do
+    [ -f "$crt" ] && [ -f "${crt%/*}/privkey.pem" ] || continue
+    NAME=$(basename "${crt%/*}")
+    use_cert "/root/cert/$NAME/fullchain.pem" "/root/cert/$NAME/privkey.pem"
+    if [ "$NAME" != ip ]; then HOST=$NAME; fi
+    return 0
+  done
+  tty || return 0
+  say ""
+  say "=== SSL certificate ==="
+  say "  1) Let's Encrypt for a domain (90 days, renews itself)"
+  say "  2) Let's Encrypt for the IP address (6 days, renews itself)"
+  say "  3) Your own certificate files"
+  say "  4) Skip SSL (only behind a reverse proxy or SSH tunnel)"
+  say "Options 1 and 2 need port 80 open."
+  ask "Choose an option (default 2 for IP): " 2
+  case $ANSWER in
+    1)
+      DOMAIN=""
+      while [ -z "$DOMAIN" ]; do
+        ask "Please enter your domain name: " ""
+        case $ANSWER in *[!A-Za-z0-9.-]*) ;; *.*) DOMAIN=$ANSWER ;; esac
+      done
+      if issue_cert "$DOMAIN" -d "$DOMAIN"; then
+        use_cert "/root/cert/$DOMAIN/fullchain.pem" "/root/cert/$DOMAIN/privkey.pem"
+        HOST=$DOMAIN
+      else say "Certificate failed; the panel stays on HTTP."
+      fi ;;
+    3)
+      ask "Domain the certificate was issued for: " "$HOST"
+      DOMAIN=$ANSWER
+      ask_file "Certificate path (.crt / fullchain): " && CRT=$ANSWER && ask_file "Private key path (.key / privkey): " || return 0
+      KEY=$ANSWER
+      mount_path "$CRT"
+      mount_path "$KEY"
+      write_override
+      use_cert "$CRT" "$KEY"
+      HOST=$DOMAIN ;;
+    4)
+      ask "Bind the panel to 127.0.0.1 only? [y/N]: " n
+      case $ANSWER in
+        [yY]*)
+          xui setting -listenIP 127.0.0.1
+          say "Open it through a tunnel: ssh -L 2222:127.0.0.1:$PORT root@$HOST then http://localhost:2222/"
+          HOST=127.0.0.1 ;;
+      esac ;;
+    *)
+      if issue_cert ip -d "$HOST" --certificate-profile shortlived --days 6; then
+        use_cert /root/cert/ip/fullchain.pem /root/cert/ip/privkey.pem
+      else say "Certificate failed; the panel stays on HTTP. Check that port 80 is open."
+      fi ;;
+  esac
+}
+
+first_setup() {
+  USERNAME=$(random 10); PASSWORD=$(random 16); BASE=$(random 16)
+  VOLUMES=""
+  ask_database
+  ask_port
+  write_override
+  start_database
+  xui setting -username "$USERNAME" -password "$PASSWORD" -webBasePath "/$BASE/" -port "$PORT"
+  HOST=$(curl -4 -s -m 10 https://ifconfig.me || echo SERVER_IP)
+  setup_ssl
+  TOKEN=$(xui setting -getApiToken true 2>/dev/null | tr -d '\r' | sed -n 's/^apiToken: *//p')
+  touch db/.installed
+  case $PG in local) DB="PostgreSQL (this server)" ;; external) DB="PostgreSQL (external)" ;; *) DB=SQLite ;; esac
+  LOGIN="URL:       $SCHEME://$HOST:$PORT/$BASE/
+Username:  $USERNAME
+Password:  $PASSWORD
+Database:  $DB
+API Token: $TOKEN"
 }
 
 # The panel only drops a file; this host unit is what runs the fixed update command.
@@ -78,7 +287,7 @@ stop_here() {
 
 find_old() {
   OLD=""
-  [ ! -f "$DIR/db/x-ui.db" ] || return 0
+  [ ! -f "$DIR/db/x-ui.db" ] && [ ! -f "$DIR/db/.installed" ] || return 0
   if has docker && docker inspect 3xui_app >/dev/null 2>&1; then
     OLD_DB=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/x-ui"}}{{.Source}}{{end}}{{end}}' 3xui_app)
     case $OLD_DB in "$DIR/db" | "$HOME/Xray-Panel/db") return 0 ;; esac
@@ -183,7 +392,7 @@ finish_move() {
 
 random() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1"; }
 
-xui() { docker compose run --rm --no-deps --entrypoint /app/x-ui 3xui "$@"; }
+xui() { docker compose run --rm -T --no-deps --entrypoint /app/x-ui 3xui "$@"; }
 
 main() {
   [ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
@@ -202,7 +411,7 @@ main() {
     if [ -d "$HOME/Xray-Panel/$keep" ] && [ ! -d "$keep" ]; then cp -a "$HOME/Xray-Panel/$keep" "$keep"; fi
   done
   find_old
-  if [ -n "$OLD" ]; then PORT=""; confirm_move; else ask_port; fi
+  if [ -n "$OLD" ]; then confirm_move; fi
   # Downloaded before the old panel stops, to keep the downtime short.
   docker compose pull 3xui || docker compose build 3xui
   if [ -n "$OLD" ]; then
@@ -212,24 +421,9 @@ main() {
     docker rm -f 3xui_app >/dev/null 2>&1 || true
   fi
   LOGIN=""
-  if [ ! -f db/x-ui.db ]; then
-    USERNAME=$(random 10); PASSWORD=$(random 16); BASE=$(random 16)
-    xui setting -username "$USERNAME" -password "$PASSWORD" -webBasePath "/$BASE/" -port "${PORT:-2053}"
-    SCHEME=http
-    HOST=$(curl -4 -s -m 10 https://ifconfig.me || echo SERVER_IP)
-    for crt in cert/*/fullchain.pem; do
-      [ -f "$crt" ] && [ -f "${crt%/*}/privkey.pem" ] || continue
-      NAME=$(basename "${crt%/*}")
-      xui cert -webCert "/root/cert/$NAME/fullchain.pem" -webCertKey "/root/cert/$NAME/privkey.pem"
-      SCHEME=https
-      if [ "$NAME" != ip ]; then HOST=$NAME; fi
-      break
-    done
-    LOGIN="URL:      $SCHEME://$HOST:${PORT:-2053}/$BASE/
-Username: $USERNAME
-Password: $PASSWORD"
-  elif [ -n "$PORT" ]; then
-    xui setting -port "$PORT"
+  if [ -z "$OLD" ] && [ ! -f db/x-ui.db ] && [ ! -f db/.installed ]; then
+    mkdir -p db
+    first_setup
   fi
   docker compose up -d --no-build
   if [ -n "$OLD" ]; then
