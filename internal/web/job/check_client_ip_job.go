@@ -1,6 +1,7 @@
 package job
 
 import (
+	"cmp"
 	"bufio"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"time"
 
@@ -26,6 +28,14 @@ import (
 type IPWithTimestamp struct {
 	IP        string `json:"ip"`
 	Timestamp int64  `json:"timestamp"`
+	FirstSeen int64  `json:"firstSeen,omitempty"`
+}
+
+func (ip IPWithTimestamp) since() int64 {
+	if ip.FirstSeen > 0 {
+		return ip.FirstSeen
+	}
+	return ip.Timestamp
 }
 
 // CheckClientIpJob monitors client IP addresses and manages IP blocking based
@@ -311,13 +321,14 @@ func mergeClientIps(old, new []IPWithTimestamp, staleCutoff int64, newAlwaysLive
 }
 
 // selectIpsToBan splits the live IPs (sorted oldest-first by partitionLiveIps)
-// into the newest `limit` entries to keep and the older remainder to ban.
+// into the `limit` addresses that connected first and the newcomers to ban.
 func selectIpsToBan(live []IPWithTimestamp, limit int) (kept, banned []IPWithTimestamp) {
 	if limit <= 0 || len(live) <= limit {
 		return live, nil
 	}
-	cutoff := len(live) - limit
-	return live[cutoff:], live[:cutoff]
+	ordered := slices.Clone(live)
+	slices.SortStableFunc(ordered, func(a, b IPWithTimestamp) int { return cmp.Compare(a.since(), b.since()) })
+	return ordered[:limit], ordered[limit:]
 }
 
 func partitionLiveIps(ipMap map[string]int64, observedThisScan map[string]bool) (live, historical []IPWithTimestamp) {
@@ -470,6 +481,19 @@ func (j *CheckClientIpJob) updateInboundClientIps(inboundClientIps *model.Inboun
 		observedThisScan[ipTime.IP] = true
 	}
 	liveIps, historicalIps := partitionLiveIps(ipMap, observedThisScan)
+
+	firstSeen := make(map[string]int64, len(oldIpsWithTime))
+	for _, ip := range oldIpsWithTime {
+		firstSeen[ip.IP] = ip.since()
+	}
+	for _, list := range [][]IPWithTimestamp{liveIps, historicalIps} {
+		for i := range list {
+			list[i].FirstSeen = firstSeen[list[i].IP]
+			if list[i].FirstSeen == 0 {
+				list[i].FirstSeen = list[i].Timestamp
+			}
+		}
+	}
 
 	shouldCleanLog := false
 	j.disAllowedIps = []string{}

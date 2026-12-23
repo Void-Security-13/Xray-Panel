@@ -38,6 +38,7 @@ func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	g.GET("/clients", a.panelSPA)
 	g.GET("/groups", a.panelSPA)
 	g.GET("/nodes", a.panelSPA)
+	g.GET("/reseller", a.panelSPA)
 	g.GET("/settings", a.panelSPA)
 	g.GET("/xray", a.panelSPA)
 	g.GET("/api-docs", a.panelSPA)

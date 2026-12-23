@@ -12,7 +12,6 @@ import {
   CodeOutlined,
   DashboardOutlined,
   DatabaseOutlined,
-  GithubOutlined,
   ImportOutlined,
   LogoutOutlined,
   MenuOutlined,
@@ -39,9 +38,7 @@ import './AppSidebar.css';
 
 const SIDEBAR_COLLAPSED_KEY = 'isSidebarCollapsed';
 const CHANNEL_URL = 'https://t.me/VoidSecurity13';
-const REPO_URL = 'https://github.com/MHSanaei/3x-ui';
 const LOGOUT_KEY = '__logout__';
-const RESELLER_KEY = '__reseller__';
 
 type IconName = 'dashboard' | 'inbound' | 'team' | 'groups' | 'setting' | 'tool' | 'cluster' | 'logout' | 'apidocs' | 'outbound' | 'reseller';
 
@@ -122,17 +119,9 @@ function VersionBadge({ version, collapsed }: { version: string; collapsed?: boo
   if (!version) return null;
   const label = `v${version}`;
   return (
-    <a
-      href={REPO_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`sider-version${collapsed ? ' is-collapsed' : ''}`}
-      aria-label={`GitHub ${label}`}
-      title={label}
-    >
-      <GithubOutlined />
+    <span className={`sider-version${collapsed ? ' is-collapsed' : ''}`} title={label}>
       {!collapsed && <span className="sider-version-text">{label}</span>}
-    </a>
+    </span>
   );
 }
 
@@ -177,7 +166,7 @@ export default function AppSidebar() {
     { key: '/inbounds', icon: 'inbound', title: t('menu.inbounds') },
     { key: '/clients', icon: 'team', title: t('menu.clients') },
     { key: '/groups', icon: 'groups', title: t('menu.groups') },
-    { key: RESELLER_KEY, icon: 'reseller', title: t('menu.reseller') },
+    { key: '/reseller', icon: 'reseller', title: t('menu.reseller') },
     { key: '/nodes', icon: 'cluster', title: t('menu.nodes') },
     { key: '/xray#outbound', icon: 'outbound', title: t('pages.xray.Outbounds') },
     { key: '/settings', icon: 'setting', title: t('menu.settings') },
@@ -245,11 +234,6 @@ export default function AppSidebar() {
     if (key === LOGOUT_KEY) {
       await HttpUtil.post('/logout');
       window.location.href = window.X_UI_BASE_PATH || '/';
-      return;
-    }
-    // The reseller page is served by the panel itself, outside the SPA router.
-    if (key === RESELLER_KEY) {
-      window.location.href = `${window.X_UI_BASE_PATH || '/'}reseller/admin`;
       return;
     }
     navigate(key);

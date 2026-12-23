@@ -21,9 +21,6 @@ import (
 //go:embed reseller_pages/login.html
 var resellerPage string
 
-//go:embed reseller_pages/admin.html
-var resellerAdminPage string
-
 // NewResellerController mounts the reseller pages. The admin routes accept a
 // panel session only, never an API token.
 func NewResellerController(g *gin.RouterGroup) {
@@ -44,7 +41,9 @@ func NewResellerController(g *gin.RouterGroup) {
 	r.POST("/clients/reset/:id", csrf, clients.resetDevices)
 
 	base := &BaseController{}
-	r.GET("/admin", base.checkLogin, func(c *gin.Context) { servePage(c, resellerAdminPage) })
+	r.GET("/admin", base.checkLogin, func(c *gin.Context) {
+		c.Redirect(http.StatusFound, c.GetString("base_path")+"panel/reseller")
+	})
 	admin := r.Group("/admin/api", base.checkLogin, csrf)
 	admin.GET("/list", resellerList)
 	admin.GET("/multipliers", func(c *gin.Context) {
