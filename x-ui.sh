@@ -1150,7 +1150,6 @@ delete_ports() {
 update_all_geofiles() {
     update_geofiles "main"
     update_geofiles "IR"
-    update_geofiles "RU"
 }
 
 update_geofiles() {
@@ -1162,10 +1161,6 @@ update_geofiles() {
         "IR")
             dat_files=(geoip_IR geosite_IR)
             dat_source="chocolate4u/Iran-v2ray-rules"
-            ;;
-        "RU")
-            dat_files=(geoip_RU geosite_RU)
-            dat_source="runetfreedom/russia-v2ray-rules-dat"
             ;;
     esac
     for dat in "${dat_files[@]}"; do
@@ -1179,8 +1174,7 @@ update_geofiles() {
 update_geo() {
     echo -e "${green}\t1.${plain} Loyalsoldier (geoip.dat, geosite.dat)"
     echo -e "${green}\t2.${plain} chocolate4u (geoip_IR.dat, geosite_IR.dat)"
-    echo -e "${green}\t3.${plain} runetfreedom (geoip_RU.dat, geosite_RU.dat)"
-    echo -e "${green}\t4.${plain} All"
+    echo -e "${green}\t3.${plain} All"
     echo -e "${green}\t0.${plain} Back to Main Menu"
     read -rp "Choose an option: " choice
 
@@ -1199,11 +1193,6 @@ update_geo() {
             restart
             ;;
         3)
-            update_geofiles "RU"
-            echo -e "${green}runetfreedom datasets have been updated successfully!${plain}"
-            restart
-            ;;
-        4)
             update_all_geofiles
             echo -e "${green}All geo files have been updated successfully!${plain}"
             restart

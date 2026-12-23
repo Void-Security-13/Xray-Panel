@@ -25,8 +25,6 @@ const GEOFILES = [
   'geoip.dat',
   'geosite_IR.dat',
   'geoip_IR.dat',
-  'geosite_RU.dat',
-  'geoip_RU.dat',
 ];
 
 export default function VersionModal({ open, status, onClose, onBusy }: VersionModalProps) {
