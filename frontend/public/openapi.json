@@ -3876,6 +3876,36 @@
         }
       }
     },
+    "/panel/api/server/updateStatus": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Progress of a running panel update: current version, percent done and whether it failed.",
+        "operationId": "get_panel_api_server_updateStatus",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/panel/api/server/updatePanel": {
       "post": {
         "tags": [

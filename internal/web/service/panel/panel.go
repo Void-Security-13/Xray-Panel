@@ -60,7 +60,32 @@ const (
 var (
 	updateMarker  = "/etc/x-ui/.self-update"
 	updateRequest = "/etc/x-ui/update-request"
+	// The installer writes how far it got: a percentage, or "failed".
+	updateProgress = "/etc/x-ui/update-status"
 )
+
+// UpdateStatus is read while an update runs, so it never asks GitHub.
+type UpdateStatus struct {
+	CurrentVersion string `json:"currentVersion"`
+	Percent        int    `json:"percent"`
+	Failed         bool   `json:"failed"`
+}
+
+func (s *PanelService) GetUpdateStatus() UpdateStatus {
+	build := os.Getenv("VOID_BUILD")
+	status := UpdateStatus{CurrentVersion: updateInfo(config.GetVersion(), build, "").CurrentVersion}
+	raw, err := os.ReadFile(updateProgress)
+	if err != nil {
+		return status
+	}
+	text := strings.TrimSpace(string(raw))
+	if text == "failed" {
+		status.Failed = true
+	} else if n, err := strconv.Atoi(text); err == nil {
+		status.Percent = min(max(n, 0), 100)
+	}
+	return status
+}
 
 // GetUpdateInfo compares the running build with the last image published for this panel.
 func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
@@ -113,6 +138,10 @@ func fetchLatestBuild() (string, error) {
 func (s *PanelService) StartUpdate() error {
 	if _, err := os.Stat(updateMarker); err != nil {
 		return fmt.Errorf("run this on the server to update: %s", installCommand)
+	}
+	// Replaces what the last update left behind.
+	if err := os.WriteFile(updateProgress, []byte("5\n"), 0o600); err != nil {
+		return err
 	}
 	return os.WriteFile(updateRequest, []byte("update\n"), 0o600)
 }

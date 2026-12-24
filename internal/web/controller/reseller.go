@@ -170,10 +170,11 @@ func resellerMe(c *gin.Context) {
 // resellerSummary is a reseller together with what its clients add up to.
 type resellerSummary struct {
 	model.Reseller
-	Clients        int   `json:"clients"`
-	ActiveClients  int   `json:"activeClients"`
-	OnlineClients  int   `json:"onlineClients"`
-	AllocatedBytes int64 `json:"allocatedBytes"`
+	SharePassword  string `json:"password"`
+	Clients        int    `json:"clients"`
+	ActiveClients  int    `json:"activeClients"`
+	OnlineClients  int    `json:"onlineClients"`
+	AllocatedBytes int64  `json:"allocatedBytes"`
 }
 
 func summarize(accounts []model.Reseller, online []string) ([]resellerSummary, error) {
@@ -183,7 +184,7 @@ func summarize(accounts []model.Reseller, online []string) ([]resellerSummary, e
 		if err != nil {
 			return nil, err
 		}
-		row := resellerSummary{Reseller: account, Clients: len(clients)}
+		row := resellerSummary{Reseller: account, SharePassword: account.PasswordPlain, Clients: len(clients)}
 		for _, client := range clients {
 			if client.Enable {
 				row.ActiveClients++

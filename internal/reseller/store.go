@@ -87,7 +87,7 @@ func Create(in Input) (*model.Reseller, error) {
 		return nil, err
 	}
 	row := &model.Reseller{
-		Username: in.Username, Password: hashed, Enable: in.Enable,
+		Username: in.Username, Password: hashed, PasswordPlain: in.Password, Enable: in.Enable,
 		QuotaBytes: in.QuotaBytes, ExpiryMs: in.ExpiryMs, AllowedInbounds: in.AllowedInbounds,
 	}
 	if err := database.GetDB().Create(row).Error; err != nil {
@@ -110,6 +110,7 @@ func Update(id int, in Input) error {
 		if row.Password, err = hash(in.Password); err != nil {
 			return err
 		}
+		row.PasswordPlain = in.Password
 		row.LoginEpoch++
 	}
 	if row.Enable && !in.Enable {

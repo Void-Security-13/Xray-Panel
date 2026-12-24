@@ -12,7 +12,7 @@ import {
 import { useTheme } from '@/hooks/useTheme';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import AppSidebar from '@/layouts/AppSidebar';
-import { HttpUtil, RandomUtil } from '@/utils';
+import { ClipboardManager, HttpUtil, RandomUtil } from '@/utils';
 import { setMessageInstance } from '@/utils/messageBus';
 
 const API = '/reseller/admin/api';
@@ -35,6 +35,12 @@ interface Reseller {
   activeClients: number;
   onlineClients: number;
   allocatedBytes: number;
+  password: string;
+}
+
+interface Share {
+  username: string;
+  password: string;
 }
 
 interface Inbound {
@@ -87,7 +93,7 @@ export default function ResellerPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Reseller | null>(null);
   const [saving, setSaving] = useState(false);
-  const [share, setShare] = useState('');
+  const [share, setShare] = useState<Share | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -108,11 +114,19 @@ export default function ResellerPage() {
 
   const panelLink = new URL(`${window.X_UI_BASE_PATH || '/'}reseller/`, window.location.origin).href;
 
-  const shareText = (username: string, password?: string) => [
-    tr('لینک پنل: ', 'Panel link: ') + panelLink,
-    tr('نام کاربری: ', 'Username: ') + username,
-    ...(password ? [tr('رمز: ', 'Password: ') + password] : []),
-  ].join('\n');
+  const shareRows = (details: Share): [string, string][] => [
+    [tr('لینک پنل', 'Panel link'), panelLink],
+    [tr('نام کاربری', 'Username'), details.username],
+    [tr('رمز عبور', 'Password'), details.password],
+  ];
+
+  const copy = async (text: string) => {
+    if (await ClipboardManager.copyText(text)) messageApi.success(tr('کپی شد', 'Copied'));
+  };
+
+  const copyAll = (details: Share) => copy(
+    shareRows(details).filter(([, value]) => value).map(([title, value]) => `${title}: ${value}`).join('\n'),
+  );
 
   const create = () => {
     setEditing(null);
@@ -153,7 +167,7 @@ export default function ResellerPage() {
     messageApi.success(tr('ذخیره شد', 'Saved'));
     setOpen(false);
     // The password is only known now, so this is the moment to hand it over.
-    if (!editing || values.password) setShare(shareText(username, values.password));
+    if (!editing || values.password) setShare({ username, password: values.password });
     load();
   };
 
@@ -279,7 +293,7 @@ export default function ResellerPage() {
                         )}
                         extra={<Switch checked={row.enable} onChange={(on) => toggle(row, on)} />}
                         actions={[
-                          <Button key="link" type="text" icon={<LinkOutlined />} onClick={() => setShare(shareText(row.username))}>
+                          <Button key="link" type="text" icon={<LinkOutlined />} onClick={() => setShare({ username: row.username, password: row.password })}>
                             {tr('لینک', 'Link')}
                           </Button>,
                           <Button key="edit" type="text" icon={<EditOutlined />} onClick={() => edit(row)}>
@@ -399,14 +413,35 @@ export default function ResellerPage() {
             </Modal>
 
             <Modal
-              open={share !== ''}
-              title={tr('این‌ها را به نماینده بدهید', 'Send these to the reseller')}
-              footer={null}
-              onCancel={() => setShare('')}
+              open={share !== null}
+              title={tr('مشخصات ورود نماینده', 'Reseller sign-in details')}
+              onCancel={() => setShare(null)}
+              footer={share && (
+                <Button type="primary" block size="large" icon={<CopyOutlined />} onClick={() => copyAll(share)}>
+                  {tr('کپی همه', 'Copy all')}
+                </Button>
+              )}
             >
-              <Typography.Paragraph copyable={{ text: share, icon: <CopyOutlined /> }} style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-                {share}
-              </Typography.Paragraph>
+              {share && (
+                <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+                  {shareRows(share).map(([title, value]) => (
+                    <Card size="small" key={title}>
+                      <Flex justify="space-between" align="center" gap="small">
+                        <div style={{ minWidth: 0 }}>
+                          <Typography.Text type="secondary">{title}</Typography.Text>
+                          <div dir="ltr" style={{ wordBreak: 'break-all', textAlign: fa ? 'right' : 'left' }}>{value || '—'}</div>
+                        </div>
+                        <Button icon={<CopyOutlined />} disabled={!value} onClick={() => copy(value)} />
+                      </Flex>
+                    </Card>
+                  ))}
+                  {!share.password && (
+                    <Typography.Text type="warning">
+                      {tr('رمز این نماینده ذخیره نشده. یک بار از «ویرایش» رمز جدید بگذارید.', 'This password was not kept. Set a new one once under Edit.')}
+                    </Typography.Text>
+                  )}
+                </Space>
+              )}
             </Modal>
           </Layout.Content>
         </Layout>

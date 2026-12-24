@@ -397,6 +397,11 @@ export const sections: readonly Section[] = [
         ],
       },
       {
+        method: 'GET',
+        path: '/panel/api/server/updateStatus',
+        summary: 'Progress of a running panel update: current version, percent done and whether it failed.',
+      },
+      {
         method: 'POST',
         path: '/panel/api/server/updatePanel',
         summary: 'Self-update the panel to the latest version. The server restarts on success.',

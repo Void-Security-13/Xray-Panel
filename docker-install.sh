@@ -476,6 +476,11 @@ finish_move() {
   echo "Moved. Log in at the same address with the same username and password."
 }
 
+# Shown as the progress bar of an update started from the panel.
+progress() { if [ -d "$DIR/db" ]; then echo "$1" >"$DIR/db/update-status"; fi; }
+
+report_failure() { code=$?; [ "$code" = 0 ] || progress failed; }
+
 random() { tr -dc 'a-z0-9' </dev/urandom | head -c "$1"; }
 
 xui() { docker compose run --rm -T --no-deps --entrypoint /app/x-ui 3xui "$@"; }
@@ -492,6 +497,8 @@ main() {
   DIR="$HOME/void-panel"
   # Earlier installs keep the folder they already use.
   if [ -d "$HOME/Xray-Panel-331" ]; then DIR="$HOME/Xray-Panel-331"; fi
+  trap report_failure EXIT
+  progress 15
   # Not a pull: it fails for good once the branch's history has been rewritten.
   # --keep moves to the new files and still refuses to overwrite local edits.
   if [ -d "$DIR/.git" ]; then
@@ -506,7 +513,9 @@ main() {
   find_old
   if [ -n "$OLD" ]; then confirm_move; fi
   # Downloaded before the old panel stops, to keep the downtime short.
+  progress 25
   docker compose pull 3xui || docker compose build 3xui
+  progress 75
   if [ -n "$OLD" ]; then
     if [ -n "$OLD_DSN" ]; then prepare_postgres; fi
     old_mounts
@@ -520,12 +529,15 @@ main() {
     first_setup
   fi
   docker compose up -d --no-build
+  progress 95
   if [ -n "$OLD" ]; then
     panel_answers || exit 1
     finish_move
   fi
   watch_updates
   printf '#!/bin/sh\nexec docker exec -it 3xui_app x-ui "$@"\n' > /usr/local/bin/void && chmod +x /usr/local/bin/void
+  progress 100
+  trap - EXIT
   echo "Done. Type void for the menu."
   if [ -n "$LOGIN" ]; then echo "$LOGIN"; fi
 }
