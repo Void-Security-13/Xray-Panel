@@ -2,8 +2,8 @@ package sub
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -146,6 +146,13 @@ func (a *SUBController) subs(c *gin.Context) {
 			result += sub + "\n"
 		}
 
+		// The page polls this to keep its status badge current.
+		if c.Query("format") == "info" {
+			setNoCacheHeaders(c)
+			c.JSON(http.StatusOK, gin.H{"enabled": traffic.Enable})
+			return
+		}
+
 		// If the request expects HTML (e.g., browser) or explicitly asked (?html=1 or ?view=html), render the info page here
 		accept := c.GetHeader("Accept")
 		if strings.Contains(strings.ToLower(accept), "text/html") || c.Query("html") == "1" || strings.EqualFold(c.Query("view"), "html") {
@@ -162,7 +169,7 @@ func (a *SUBController) subs(c *gin.Context) {
 			}
 			basePathStr := basePath.(string)
 			page := a.subService.BuildPageData(subId, hostHeader, traffic, lastOnline, subs, emails, subURL, subJsonURL, subClashURL, basePathStr, a.subTitle, a.subSupportUrl)
-			a.serveSubPage(c, basePathStr, page)
+			a.serveSubPage(c, page)
 			return
 		}
 
@@ -182,50 +189,44 @@ func (a *SUBController) subs(c *gin.Context) {
 	}
 }
 
-// serveSubPage renders internal/web/dist/subpage.html for the current subscription
-// request. The Vite-built SPA reads window.__SUB_PAGE_DATA__ on mount —
-// we inject that here, along with window.X_UI_BASE_PATH so the
-// page's static asset references resolve correctly when the panel runs
-// behind a URL prefix.
-func (a *SUBController) serveSubPage(c *gin.Context, basePath string, page PageData) {
-	var body []byte
-	if diskBody, diskErr := os.ReadFile("internal/web/dist/subpage.html"); diskErr == nil {
-		body = diskBody
-	} else {
-		readBody, err := distFS.ReadFile("dist/subpage.html")
-		if err != nil {
-			c.String(http.StatusInternalServerError, "missing embedded subpage")
-			return
-		}
-		body = readBody
-	}
+//go:embed default_page.html
+var defaultPageHTML string
 
-	// Vite emits absolute asset URLs (`/assets/...`); when the panel is
-	// installed under a custom URL prefix, rewrite them so the bundle
-	// loads from `<basePath>assets/...` where the static handler is
-	// actually mounted.
-	if basePath != "/" && basePath != "" {
-		body = bytes.ReplaceAll(body, []byte(`src="/assets/`), []byte(`src="`+basePath+`assets/`))
-		body = bytes.ReplaceAll(body, []byte(`href="/assets/`), []byte(`href="`+basePath+`assets/`))
-	}
+var defaultPage = template.Must(template.New("default_page").Parse(defaultPageHTML))
 
-	// JSON-marshal the view-model so the SPA can read it as a plain
-	// The panel's "Calendar Type" setting decides whether the SubPage
-	// renders dates in Gregorian or Jalali — surface it here so the SPA
-	// can match the rest of the panel without a round-trip.
+// pageData is what the subscription page templates read.
+func (a *SUBController) pageData(page PageData) map[string]any {
 	datepicker, _ := a.settingService.GetDatepicker()
 	if datepicker == "" {
 		datepicker = "gregorian"
 	}
-
-	subData := map[string]any{
+	// One entry can hold several links, one per line.
+	links, emails := []string{}, []string{}
+	for i, entry := range page.Result {
+		for link := range strings.SplitSeq(entry, "\n") {
+			if link = strings.TrimSpace(link); link == "" {
+				continue
+			}
+			links = append(links, link)
+			email := ""
+			if i < len(page.Emails) {
+				email = page.Emails[i]
+			}
+			emails = append(emails, email)
+		}
+	}
+	remained := page.Remained
+	if remained == "" {
+		remained = "∞"
+	}
+	return map[string]any{
 		"sId":           page.SId,
 		"enabled":       page.Enabled,
 		"download":      page.Download,
 		"upload":        page.Upload,
 		"total":         page.Total,
 		"used":          page.Used,
-		"remained":      page.Remained,
+		"remained":      remained,
 		"expire":        page.Expire,
 		"lastOnline":    page.LastOnline,
 		"downloadByte":  page.DownloadByte,
@@ -236,56 +237,39 @@ func (a *SUBController) serveSubPage(c *gin.Context, basePath string, page PageD
 		"subClashUrl":   page.SubClashUrl,
 		"subTitle":      page.SubTitle,
 		"subSupportUrl": page.SubSupportUrl,
-		"links":         page.Result,
-		"emails":        page.Emails,
+		"announce":      a.subAnnounce,
+		"links":         links,
+		"emails":        emails,
 		"datepicker":    datepicker,
 	}
+}
 
-	// When an admin has configured a custom subscription theme, render it
-	// instead of the default SPA. We render into a buffer first so a template
-	// that fails mid-execution can't leave a partially-written (corrupt)
-	// response — on any error we log and fall through to the default page.
+// serveSubPage renders the subscription page: the admin's custom theme when one
+// is set and works, the built-in page otherwise.
+func (a *SUBController) serveSubPage(c *gin.Context, page PageData) {
+	subData := a.pageData(page)
+	templates := []*template.Template{}
 	if themeDir, _ := a.settingService.GetSubThemeDir(); themeDir != "" {
 		if tmpl, err := a.loadSubTemplate(themeDir); err != nil {
 			logger.Error("sub: custom template parse failed, using default page:", err)
 		} else if tmpl == nil {
 			logger.Warning("sub: subThemeDir set but no usable template found, using default page:", themeDir)
 		} else {
-			var buf bytes.Buffer
-			if execErr := tmpl.Execute(&buf, subData); execErr != nil {
-				logger.Error("sub: custom template execution failed, using default page:", execErr)
-			} else {
-				setNoCacheHeaders(c)
-				c.Data(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
-				return
-			}
+			templates = append(templates, tmpl)
 		}
 	}
-
-	subDataJSON, err := json.Marshal(subData)
-	if err != nil {
-		subDataJSON = []byte("{}")
+	// Rendered into a buffer, so a failing template cannot leave half a page.
+	for _, tmpl := range append(templates, defaultPage) {
+		var buf bytes.Buffer
+		if err := tmpl.Execute(&buf, subData); err != nil {
+			logger.Error("sub: page template execution failed:", err)
+			continue
+		}
+		setNoCacheHeaders(c)
+		c.Data(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+		return
 	}
-
-	// Defense-in-depth string-escape for the basePath embed — admin-
-	// controlled but cheap to harden.
-	jsEscape := strings.NewReplacer(
-		`\`, `\\`,
-		`"`, `\"`,
-		"\n", `\n`,
-		"\r", `\r`,
-		"<", `<`,
-		">", `>`,
-		"&", `&`,
-	)
-	escapedBase := jsEscape.Replace(basePath)
-
-	inject := []byte(`<script>window.X_UI_BASE_PATH="` + escapedBase + `";` +
-		`window.__SUB_PAGE_DATA__=` + string(subDataJSON) + `;</script></head>`)
-	out := bytes.Replace(body, []byte("</head>"), inject, 1)
-
-	setNoCacheHeaders(c)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", out)
+	c.String(http.StatusInternalServerError, "cannot render the subscription page")
 }
 
 // setNoCacheHeaders marks a subscription page response as non-cacheable so VPN

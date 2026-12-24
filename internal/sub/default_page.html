@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>{{ if .subTitle }}{{ .subTitle }}{{ else }}Void Security 13{{ end }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#030000;
+    --panel:#0b0202;
+    --panel-top:rgba(28,6,6,.85);
+    --card:linear-gradient(180deg, rgba(26,6,6,.82), rgba(6,1,1,.92));
+    --card-border:rgba(255,25,25,.32);
+    --gold:#ff1414;
+    --gold-soft:#8f0d0d;
+    --ember:#ff5a3c;
+    --gold-grad:linear-gradient(135deg,#ff4b3c,#c40f0f 55%,#3d0000);
+    --text:#f2e4e4;
+    --text-dim:#8a5c5c;
+    --danger:#ff5c5c;
+    --danger-bg:rgba(255,92,92,.12);
+    --radius:16px;
+    --glow:0 0 26px rgba(255,20,20,.22);
+    --cut:14px;
+  }
+  *{box-sizing:border-box;}
+  @keyframes haloPulse{
+    0%,100%{opacity:.95;}
+    50%{opacity:.5;}
+  }
+  @keyframes seamMove{
+    0%{background-position:-200% 0;}
+    100%{background-position:200% 0;}
+  }
+  @keyframes twinkle{
+    0%,100%{opacity:.25;}
+    50%{opacity:.85;}
+  }
+  @keyframes spin{
+    to{transform:rotate(360deg);}
+  }
+  @keyframes barShine{
+    0%{background-position:-160% 0;}
+    100%{background-position:260% 0;}
+  }
+  @keyframes floatIcon{
+    0%,100%{transform:translateY(0);}
+    50%{transform:translateY(-4px);}
+  }
+  @keyframes brandFlicker{
+    0%,92%,100%{opacity:1;}
+    94%{opacity:.55;}
+    96%{opacity:1;}
+    97%{opacity:.4;}
+    98.5%{opacity:1;}
+  }
+  @keyframes fadeSlideUp{
+    from{opacity:0;transform:translateY(18px);}
+    to{opacity:1;transform:translateY(0);}
+  }
+  .wrap > *{
+    animation:fadeSlideUp .6s cubic-bezier(.2,.7,.3,1) both;
+  }
+  .wrap > *:nth-child(1){animation-delay:0ms;}
+  .wrap > *:nth-child(2){animation-delay:55ms;}
+  .wrap > *:nth-child(3){animation-delay:110ms;}
+  .wrap > *:nth-child(4){animation-delay:165ms;}
+  .wrap > *:nth-child(5){animation-delay:220ms;}
+  .wrap > *:nth-child(6){animation-delay:275ms;}
+  .wrap > *:nth-child(7){animation-delay:330ms;}
+  .wrap > *:nth-child(8){animation-delay:385ms;}
+  .wrap > *:nth-child(9){animation-delay:440ms;}
+  .wrap > *:nth-child(10){animation-delay:495ms;}
+  .wrap > *:nth-child(11){animation-delay:550ms;}
+  .wrap > *:nth-child(12){animation-delay:605ms;}
+  .wrap > *:nth-child(13){animation-delay:660ms;}
+  .wrap > *:nth-child(n+14){animation-delay:715ms;}
+  body{
+    margin:0;
+    min-height:100vh;
+    background:
+      radial-gradient(ellipse 620px 420px at 50% 0%, rgba(255,20,20,.32), transparent 62%),
+      radial-gradient(ellipse 900px 600px at 92% 10%, rgba(140,0,0,.26), transparent 58%),
+      radial-gradient(ellipse 900px 700px at -5% 95%, rgba(140,0,0,.24), transparent 55%),
+      radial-gradient(ellipse 1300px 1000px at 50% 45%, transparent 35%, rgba(0,0,0,.55) 100%),
+      var(--bg);
+    background-attachment:fixed;
+    color:var(--text);
+    font-family:'Vazirmatn',sans-serif;
+    padding-bottom:60px;
+    position:relative;
+    overflow-x:hidden;
+  }
+  body::before{
+    content:'';
+    position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:
+      radial-gradient(1.5px 1.5px at 20% 30%, #ff3b3b, transparent),
+      radial-gradient(1.5px 1.5px at 75% 15%, #ff3b3b, transparent),
+      radial-gradient(1px 1px at 60% 70%, #fff, transparent),
+      radial-gradient(1.5px 1.5px at 90% 60%, #ff3b3b, transparent),
+      radial-gradient(1px 1px at 35% 85%, #fff, transparent),
+      radial-gradient(1px 1px at 10% 65%, #ff3b3b, transparent);
+    background-repeat:no-repeat;
+    opacity:.4;
+    animation:twinkle 3.4s ease-in-out infinite;
+  }
+  body::after{
+    content:'';
+    position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:radial-gradient(ellipse 500px 320px at 50% 0%, rgba(255,20,20,.5), transparent 65%);
+    animation:haloPulse 5s ease-in-out infinite;
+  }
+  .wrap{position:relative;z-index:1;}
+  .wrap{max-width:720px;margin:0 auto;padding:16px;}
+
+  /* shared "blade-cut" seam used on every panel */
+  .card, .mini-card, .config-item, .app-card, .apps-tab, .icon-btn, .qr-btn{
+    position:relative;
+  }
+  .card::before, .mini-card::before, .config-item::before, .app-card::before{
+    content:'';
+    position:absolute;top:0;left:0;right:0;height:2px;
+    background:linear-gradient(90deg, transparent, var(--gold) 20%, var(--ember) 50%, var(--gold) 80%, transparent);
+    background-size:250% 100%;
+    animation:seamMove 6s linear infinite;
+    opacity:.85;
+  }
+
+  /* top bar */
+
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:8px 0 22px;}
+  .top-icons{display:flex;gap:8px;}
+  .icon-btn{
+    background:var(--panel);border:1px solid var(--card-border);
+    color:var(--text-dim);padding:8px 12px;
+    font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer;
+    clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+    transition:transform .15s ease;
+  }
+  .icon-btn:active{transform:scale(.94);}
+  .brand{
+    font-family:'Chakra Petch','Vazirmatn',sans-serif;
+    font-size:21px;font-weight:700;color:var(--gold);
+    display:flex;align-items:center;gap:7px;letter-spacing:.5px;
+    text-shadow:0 0 16px rgba(255,20,20,.7),0 0 42px rgba(255,20,20,.3);
+    animation:brandFlicker 6s ease-in-out infinite;
+  }
+  .brand span.bolt{color:var(--ember);}
+
+  /* profile card */
+  .card{
+    background:var(--card);
+    border:1px solid var(--card-border);
+    clip-path:polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    padding:20px 18px 18px;
+    margin-bottom:14px;
+    backdrop-filter:blur(14px);
+    box-shadow:var(--glow), inset 0 0 40px rgba(0,0,0,.55);
+  }
+  .profile-top{display:flex;align-items:center;justify-content:space-between;}
+  .profile-info{text-align:left;}
+  .profile-info h2{margin:0;font-size:18px;}
+  .profile-info p{margin:2px 0 0;color:var(--text-dim);font-size:13px;}
+  .avatar{
+    position:relative;
+    width:48px;height:48px;border-radius:50%;
+    background:#150404;
+    display:flex;align-items:center;justify-content:center;
+    font-size:19px;color:var(--text);
+    box-shadow:0 0 22px rgba(255,20,20,.5), inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .avatar::before{
+    content:'';position:absolute;inset:-4px;border-radius:50%;
+    background:conic-gradient(from 0deg, var(--ember), var(--gold), #2a0000, var(--gold), var(--ember));
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+    mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+    animation:spin 5s linear infinite;
+  }
+  .badges{display:flex;gap:8px;margin-top:14px;}
+  .badge{
+    padding:5px 10px;border-radius:20px;font-size:12px;
+    display:flex;align-items:center;gap:5px;
+  }
+  .badge.time{background:#0f0808;color:var(--text-dim);border:1px solid rgba(255,20,20,.15);}
+  .badge.status-active{background:rgba(60,200,120,.12);color:#4ad991;}
+  .badge.status-inactive{background:var(--danger-bg);color:var(--danger);}
+
+  .usage-title{display:flex;justify-content:space-between;color:var(--text-dim);font-size:13px;margin-bottom:8px;}
+  .usage-big{font-size:26px;font-weight:700;margin-bottom:10px;text-shadow:0 0 18px rgba(255,20,20,.35);}
+  .bar-track{background:#140505;height:8px;border-radius:6px;overflow:hidden;box-shadow:inset 0 0 6px rgba(0,0,0,.8);}
+  .bar-fill{height:100%;background:var(--gold-grad);width:0%;transition:width .8s ease;box-shadow:0 0 12px rgba(255,20,20,.6);position:relative;overflow:hidden;}
+  .bar-fill::after{
+    content:'';position:absolute;inset:0;
+    background:linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent);
+    background-size:60% 100%;
+    animation:barShine 2.2s ease-in-out infinite;
+  }
+  .usage-percent{text-align:left;color:var(--text-dim);font-size:12px;margin-top:6px;}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px;}
+  .mini-card{background:var(--card);border:1px solid var(--card-border);clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);padding:14px;backdrop-filter:blur(14px);box-shadow:var(--glow), inset 0 0 30px rgba(0,0,0,.55);}
+  .mini-card .label{color:var(--text-dim);font-size:12px;display:flex;justify-content:space-between;align-items:center;}
+  .mini-card .value{font-size:19px;font-weight:700;margin-top:6px;}
+  .mini-card .sub{color:var(--text-dim);font-size:11px;margin-top:4px;}
+  .stat-card{border-top:2px solid var(--gold-soft);text-align:center;}
+  .stat-card .label{justify-content:center;}
+  .stat-card .value{font-size:16px;}
+
+  .section-title{
+    display:flex;align-items:center;justify-content:space-between;
+    color:var(--gold);font-weight:600;font-size:14px;margin:26px 0 10px;
+    letter-spacing:.3px;position:relative;padding-bottom:9px;
+    text-shadow:0 0 14px rgba(255,20,20,.5);
+  }
+  .section-title::after{
+    content:'';position:absolute;left:0;right:0;bottom:0;height:1px;
+    background:linear-gradient(90deg, rgba(255,20,20,.7), transparent 75%);
+  }
+
+  .sub-link-box{word-break:break-all;color:var(--text-dim);font-size:13px;margin-bottom:12px;direction:ltr;text-align:left;}
+  .row-actions{display:flex;gap:10px;}
+  .qr-btn{
+    flex:0 0 auto;background:#0f0808;border:1px solid var(--card-border);
+    clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+    width:48px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:transform .15s ease;
+  }
+  .qr-btn:active{transform:scale(.93);}
+  .copy-btn{
+    flex:1;background:var(--gold-grad);color:#0a0000;font-weight:700;
+    border:none;clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    padding:13px;cursor:pointer;font-family:inherit;font-size:14px;
+    box-shadow:0 0 22px rgba(255,20,20,.45), inset 0 1px 0 rgba(255,255,255,.18);
+    transition:transform .15s ease, box-shadow .15s ease;
+  }
+  .copy-btn:active{transform:scale(.96);box-shadow:0 0 12px rgba(255,20,20,.5), inset 0 1px 0 rgba(255,255,255,.18);}
+  .copy-btn.secondary{
+    background:var(--gold-grad);
+  }
+  .copy-all-btn{
+    background:var(--gold-grad);color:#0a0000;font-weight:700;border:none;
+    clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    padding:12px 16px;cursor:pointer;font-family:inherit;font-size:14px;
+    display:flex;align-items:center;gap:6px;
+    box-shadow:0 0 22px rgba(255,20,20,.45), inset 0 1px 0 rgba(255,255,255,.18);
+    transition:transform .15s ease;
+  }
+  .copy-all-btn:active{transform:scale(.96);}
+
+  /* config list */
+  .config-item{
+    background:var(--card);border:1px solid var(--card-border);
+    clip-path:polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    padding:16px;margin-bottom:12px;backdrop-filter:blur(14px);
+    box-shadow:var(--glow), inset 0 0 40px rgba(0,0,0,.55);
+  }
+  .config-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+  .config-name{font-weight:600;font-size:15px;display:flex;align-items:center;gap:6px;min-width:0;}
+  .config-name-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .proto-tag{
+    background:rgba(255,20,20,.14);color:var(--gold);border:1px solid rgba(255,20,20,.4);
+    font-size:11px;font-weight:700;padding:4px 10px;
+    clip-path:polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+  }
+  .config-actions{display:flex;gap:10px;}
+  .config-actions .copy-btn{padding:11px;font-size:13px;}
+
+  .apps-tabs{display:flex;gap:10px;margin-bottom:14px;}
+  .apps-tab{
+    flex:1;text-align:center;padding:10px;
+    clip-path:polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+    background:#0f0808;color:var(--text-dim);cursor:pointer;font-size:14px;border:1px solid var(--card-border);
+    transition:transform .15s ease;
+  }
+  .apps-tab:active{transform:scale(.97);}
+  .apps-tab.active{background:var(--gold-grad);color:#0a0000;font-weight:700;border:none;box-shadow:0 0 18px rgba(255,20,20,.5);}
+  .apps-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:20px;}
+  .app-card{
+    background:var(--card);border:1px solid var(--card-border);
+    clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    padding:18px 8px;text-align:center;cursor:pointer;
+    box-shadow:0 0 16px rgba(255,20,20,.16), inset 0 0 24px rgba(0,0,0,.55);
+    transition:transform .15s ease, box-shadow .2s;
+  }
+  .app-card:active{transform:scale(.95);box-shadow:0 0 26px rgba(255,20,20,.4), inset 0 0 24px rgba(0,0,0,.55);}
+  .app-card .app-icon{
+    font-size:26px;margin-bottom:8px;filter:drop-shadow(0 0 6px rgba(255,20,20,.5));
+    display:inline-block;animation:floatIcon 2.6s ease-in-out infinite;
+  }
+  .app-card:nth-child(2) .app-icon{animation-delay:-.4s;}
+  .app-card:nth-child(3) .app-icon{animation-delay:-.8s;}
+  .app-card:nth-child(4) .app-icon{animation-delay:-1.2s;}
+  .app-card:nth-child(5) .app-icon{animation-delay:-1.6s;}
+  .app-card:nth-child(6) .app-icon{animation-delay:-2s;}
+  .app-card:nth-child(7) .app-icon{animation-delay:-2.3s;}
+  .app-card .app-name{font-size:13px;color:var(--text);}
+
+  .announce{
+    background:rgba(255,90,60,.08);border:1px solid rgba(255,90,60,.3);
+    color:var(--ember);clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    padding:12px 14px;font-size:13px;margin-bottom:16px;
+  }
+
+  .footer{text-align:center;color:var(--text-dim);font-size:12px;margin-top:34px;}
+  .footer .brand{justify-content:center;margin-bottom:8px;font-size:18px;}
+  .footer::before{
+    content:'';display:block;width:120px;height:1px;margin:0 auto 18px;
+    background:linear-gradient(90deg, transparent, var(--gold), transparent);
+    opacity:.5;
+  }
+
+  /* qr modal */
+  .qr-overlay{
+    display:none;position:fixed;inset:0;background:rgba(0,0,0,.82);
+    align-items:center;justify-content:center;z-index:50;
+  }
+  .qr-overlay.open{display:flex;}
+  .qr-box{
+    background:#fff;padding:16px;border-radius:4px;
+    border:1px solid var(--gold);box-shadow:0 0 40px rgba(255,20,20,.5);
+  }
+  .toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+    background:var(--gold-grad);color:#0a0000;font-weight:700;
+    padding:10px 20px;clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    font-size:13px;opacity:0;
+    box-shadow:0 0 24px rgba(255,20,20,.5);
+    transition:opacity .3s;pointer-events:none;z-index:60;
+  }
+  .toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="top-icons">
+      <div class="icon-btn" id="langBtn" onclick="toggleLang()">EN</div>
+    </div>
+    <div class="brand">{{ if .subTitle }}{{ .subTitle }}{{ else }}Void Security 13{{ end }} <span class="bolt">⚡</span></div>
+  </div>
+
+  {{ if .announce }}
+  <div class="announce">{{ .announce }}</div>
+  {{ end }}
+
+  <!-- profile / status -->
+  <div class="card">
+    <div class="profile-top">
+      <div class="profile-info">
+        <h2>{{ .sId }}</h2>
+        <p id="lastOnlineText">—</p>
+      </div>
+      <div class="avatar">👤</div>
+    </div>
+    <div class="badges">
+      <div class="badge time" id="lastOnlineBadge">—</div>
+      <div class="badge i18n {{ if .enabled }}status-active{{ else }}status-inactive{{ end }}" id="statusBadge" data-fa="{{ if .enabled }}فعال{{ else }}غیرفعال{{ end }}" data-en="{{ if .enabled }}Active{{ else }}Inactive{{ end }}">
+        {{ if .enabled }}فعال{{ else }}غیرفعال{{ end }}
+      </div>
+    </div>
+  </div>
+
+  <!-- usage -->
+  <div class="card">
+    <div class="usage-title"><span class="i18n" data-fa="📦 حجم سرویس" data-en="📦 Service Volume">📦 حجم سرویس</span></div>
+    <div class="usage-big stat-num">{{ .total }}</div>
+    <div class="bar-track"><div class="bar-fill" id="usageBar"></div></div>
+    <div class="usage-percent" id="usagePercent">0.0% مصرف شده</div>
+  </div>
+
+  <div class="grid2">
+    <div class="mini-card">
+      <div class="label"><span class="i18n" data-fa="باقی‌مانده" data-en="Remaining">باقی‌مانده</span><span>💾</span></div>
+      <div class="value stat-num">{{ .remained }}</div>
+      <div class="sub i18n" data-fa="قابل استفاده" data-en="Usable">قابل استفاده</div>
+    </div>
+    <div class="mini-card">
+      <div class="label"><span class="i18n" data-fa="تاریخ انقضا" data-en="Expiry Date">تاریخ انقضا</span><span>📅</span></div>
+      <div class="value" id="expireValue">—</div>
+      <div class="sub" id="expireSub">—</div>
+    </div>
+  </div>
+
+  <div class="grid3">
+    <div class="mini-card stat-card">
+      <div class="label i18n" data-fa="↓ دانلود" data-en="↓ Download">↓ دانلود</div>
+      <div class="value stat-num">{{ .download }}</div>
+    </div>
+    <div class="mini-card stat-card">
+      <div class="label i18n" data-fa="🥧 مصرف کل" data-en="🥧 Total Used">🥧 مصرف کل</div>
+      <div class="value stat-num">{{ .used }}</div>
+    </div>
+    <div class="mini-card stat-card">
+      <div class="label i18n" data-fa="↑ آپلود" data-en="↑ Upload">↑ آپلود</div>
+      <div class="value stat-num">{{ .upload }}</div>
+    </div>
+  </div>
+
+  <!-- sub link -->
+  <div class="section-title i18n" data-fa="🔗 لینک اشتراک" data-en="🔗 Subscription Link">🔗 لینک اشتراک</div>
+  <div class="card">
+    <div class="sub-link-box" id="subLinkText">{{ .subUrl }}</div>
+    <div class="row-actions">
+      <div class="qr-btn" onclick="showQr('{{ .subUrl }}')">▦</div>
+      <button class="copy-btn i18n" data-fa="کپی" data-en="Copy" onclick="copyText('{{ .subUrl }}')">کپی</button>
+    </div>
+  </div>
+
+  <!-- configs -->
+  <div class="section-title">
+    <span class="i18n" data-fa="⚙️ کانفیگ‌ها" data-en="⚙️ Configs">⚙️ کانفیگ‌ها</span>
+    <button class="copy-all-btn i18n" data-fa="📋 کپی همه" data-en="📋 Copy All" onclick="copyAll()">📋 کپی همه</button>
+  </div>
+  <p style="color:var(--text-dim);font-size:13px;margin:-4px 0 12px;"><span>{{ len .links }}</span> <span class="i18n" data-fa="کانفیگ" data-en="configs">کانفیگ</span></p>
+
+  {{ range $i, $link := .links }}
+  <div class="config-item">
+    <div class="config-head">
+      <div class="config-name"><span>🌐</span> <span class="config-name-text">{{ index $.emails $i }}</span></div>
+      <div class="proto-tag" id="proto-{{ $i }}">—</div>
+    </div>
+    <div class="config-actions">
+      <div class="qr-btn" onclick="showQr('{{ $link }}')">▦</div>
+      <button class="copy-btn i18n" data-fa="کپی" data-en="Copy" style="flex:none;padding:11px 20px;" onclick="copyText(`{{ $link }}`)">کپی</button>
+    </div>
+    <div style="display:none" class="raw-link">{{ $link }}</div>
+  </div>
+  {{ end }}
+
+  <!-- apps -->
+  <div class="section-title i18n" data-fa="📱 اپلیکیشن‌ها" data-en="📱 Applications">📱 اپلیکیشن‌ها</div>
+  <div class="apps-tabs">
+    <div class="apps-tab" onclick="setTab(this,'ios')">iOS 🍎</div>
+    <div class="apps-tab active i18n" data-fa="اندروید 🤖" data-en="Android 🤖" onclick="setTab(this,'android')">اندروید 🤖</div>
+  </div>
+  <div class="apps-grid" id="appsGrid">
+    <!-- filled by JS depending on tab -->
+  </div>
+
+  <!-- contact -->
+  <div class="section-title i18n" data-fa="🎧 ارتباط با ما" data-en="🎧 Contact Us">🎧 ارتباط با ما</div>
+  <div class="card" style="text-align:center;">
+    <div style="font-size:24px;margin-bottom:8px;">📢</div>
+    <div class="i18n" data-fa="ساخته شده توسط تیم" data-en="Made by team" style="font-weight:600;font-size:15px;margin-bottom:4px;">ساخته شده توسط تیم</div>
+    <a href="https://t.me/VoidSecurity13" target="_blank" style="color:var(--gold);font-size:14px;text-decoration:none;direction:ltr;display:inline-block;">@VoidSecurity13</a>
+  </div>
+
+  <div class="footer">
+    <div class="brand">{{ if .subTitle }}{{ .subTitle }}{{ else }}Void Security 13{{ end }} ⚡</div>
+    <div class="i18n" data-fa="ساخته شده توسط تیم {{ if .subTitle }}{{ .subTitle }}{{ else }}Void Security 13{{ end }}" data-en="Made by {{ if .subTitle }}{{ .subTitle }}{{ else }}Void Security 13{{ end }} team">ساخته شده توسط تیم {{ if .subTitle }}{{ .subTitle }}{{ else }}Void Security 13{{ end }}</div>
+  </div>
+
+</div>
+
+<div class="qr-overlay" id="qrOverlay" onclick="closeQr(event)">
+  <div class="qr-box" onclick="event.stopPropagation()">
+    <div id="qrCanvas"></div>
+  </div>
+</div>
+<div class="toast" id="toast">کپی شد ✅</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+  const EXPIRE_TS   = Number("{{ .expire }}")     || 0;   // seconds, 0 = never
+  const LAST_ONLINE = Number("{{ .lastOnline }}") || 0;   // ms, 0 = never
+
+  // ---- language toggle (persisted) ----
+  let currentLang = localStorage.getItem('lang') || 'fa';
+  function translatePage(){
+    document.querySelectorAll('.i18n').forEach(el => {
+      const val = el.getAttribute('data-' + currentLang);
+      if(val !== null) el.textContent = val;
+    });
+    document.getElementById('langBtn').textContent = currentLang === 'fa' ? 'EN' : 'FA';
+    renderExpire();
+    renderLastOnline();
+    renderUsagePercent();
+  }
+  function toggleLang(){
+    currentLang = currentLang === 'fa' ? 'en' : 'fa';
+    localStorage.setItem('lang', currentLang);
+    translatePage();
+  }
+
+  // ---- custom DAYS_LEFT / TRAFFIC_LEFT placeholders inside subTitle ----
+  (function applySubTitlePlaceholders(){
+    const daysLeft = EXPIRE_TS ? Math.max(0, Math.ceil((EXPIRE_TS*1000 - Date.now())/86400000)) : '∞';
+    const trafficLeft = "{{ .remained }}";
+    const replaceIn = (str) => str.split('{{"{{"}}DAYS_LEFT{{"}}"}}').join(daysLeft)
+                                   .split('{{"{{"}}TRAFFIC_LEFT{{"}}"}}').join(trafficLeft);
+    document.title = replaceIn(document.title);
+    document.querySelectorAll('.brand').forEach(el => {
+      el.innerHTML = replaceIn(el.innerHTML);
+    });
+  })();
+
+  // ---- expire card ----
+  function renderExpire(){
+    const el = document.getElementById('expireValue');
+    const sub = document.getElementById('expireSub');
+    if(!EXPIRE_TS){ el.textContent = currentLang === 'fa' ? 'نامحدود' : 'Unlimited'; sub.textContent = ''; return; }
+    const d = new Date(EXPIRE_TS * 1000);
+    el.textContent = d.toLocaleDateString('en-CA'); // YYYY-MM-DD
+    const daysLeft = Math.ceil((EXPIRE_TS*1000 - Date.now()) / 86400000);
+    if(currentLang === 'fa'){
+      sub.textContent = daysLeft >= 0 ? `${daysLeft} روز باقی‌مانده` : 'منقضی شده';
+    }else{
+      sub.textContent = daysLeft >= 0 ? `${daysLeft} days left` : 'Expired';
+    }
+  }
+  renderExpire();
+
+  // ---- last online badge ----
+  function renderLastOnline(){
+    const badge = document.getElementById('lastOnlineBadge');
+    if(!LAST_ONLINE){ badge.textContent = currentLang === 'fa' ? 'هنوز آنلاین نشده' : 'Never online'; return; }
+    const diffMs = Date.now() - LAST_ONLINE;
+    const days = Math.floor(diffMs / 86400000);
+    const hours = Math.floor((diffMs % 86400000) / 3600000);
+    if(currentLang === 'fa'){
+      badge.textContent = days > 0 ? `${days} روز پیش` : (hours > 0 ? `${hours} ساعت پیش` : 'همین الان');
+    }else{
+      badge.textContent = days > 0 ? `${days}d ago` : (hours > 0 ? `${hours}h ago` : 'just now');
+    }
+  }
+  renderLastOnline();
+
+  // ---- usage bar (computed client-side from byte values) ----
+  const DL = Number("{{ .downloadByte }}") || 0;
+  const UL = Number("{{ .uploadByte }}")   || 0;
+  const TOTAL = Number("{{ .totalByte }}") || 0;
+  function renderUsagePercent(){
+    const used = DL + UL;
+    const pct = TOTAL > 0 ? Math.min(100, (used/TOTAL)*100) : 0;
+    document.getElementById('usageBar').style.width = pct.toFixed(1) + '%';
+    document.getElementById('usagePercent').textContent = currentLang === 'fa'
+      ? pct.toFixed(1) + '% مصرف شده'
+      : pct.toFixed(1) + '% used';
+  }
+  renderUsagePercent();
+
+  // ---- protocol tag detection + remark (inbound name) from link fragment ----
+  document.querySelectorAll('.config-item').forEach((item, i) => {
+    const raw = item.querySelector('.raw-link').textContent.trim();
+    const scheme = raw.split('://')[0].toUpperCase();
+    const tagEl = document.getElementById('proto-' + i);
+    if(tagEl) tagEl.textContent = scheme || '—';
+
+    const hashIdx = raw.indexOf('#');
+    if(hashIdx !== -1){
+      let remark = raw.slice(hashIdx + 1);
+      try{ remark = decodeURIComponent(remark); }catch(e){ /* keep raw */ }
+      if(remark){
+        const nameEl = item.querySelector('.config-name-text');
+        if(nameEl) nameEl.textContent = remark;
+      }
+    }
+  });
+
+  // ---- copy / toast ----
+  function toast(msg){
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(()=>t.classList.remove('show'), 1500);
+  }
+  function copyText(text){
+    const ok = currentLang === 'fa' ? 'کپی شد ✅' : 'Copied ✅';
+    const fail = currentLang === 'fa' ? 'خطا در کپی' : 'Copy failed';
+    navigator.clipboard.writeText(text).then(()=>toast(ok)).catch(()=>toast(fail));
+  }
+  function copyAll(){
+    const links = Array.from(document.querySelectorAll('.raw-link')).map(e=>e.textContent.trim());
+    copyText(links.join('\n'));
+  }
+
+  // ---- qr modal ----
+  function showQr(text){
+    const box = document.getElementById('qrCanvas');
+    box.innerHTML = '';
+    new QRCode(box, {text: text, width:220, height:220});
+    document.getElementById('qrOverlay').classList.add('open');
+  }
+  function closeQr(e){
+    if(e.target.id === 'qrOverlay') document.getElementById('qrOverlay').classList.remove('open');
+  }
+
+  // ---- apps grid ----
+  // هر اپ می‌تواند لینک اختصاصی (androidUrl / iosUrl) داشته باشد.
+  // اگر لینک اختصاصی ندهید، به‌صورت خودکار از جستجوی همان استور استفاده می‌شود
+  // (همیشه کار می‌کند، حتی اگر شناسه دقیق اپ را نداشته باشیم).
+  const APPS = {
+    android: [
+      {name:'Sing-box', icon:'📦', androidUrl:'https://play.google.com/store/apps/details?id=io.nekohasekai.sfa'},
+      {name:'V2Box', icon:'📦', androidUrl:'https://play.google.com/store/apps/details?id=dev.hexasoftware.v2box'},
+      {name:'V2RayNG', icon:'🤖', androidUrl:'https://play.google.com/store/apps/details?id=com.v2ray.ang'},
+      {name:'Happ', icon:'🚀', androidUrl:'https://play.google.com/store/apps/details?id=com.happproxy'},
+      {name:'NPV Tunnel', icon:'🛡️'},
+      {name:'V2RayTun', icon:'🌐', androidUrl:'https://play.google.com/store/apps/details?id=com.v2raytun.android'},
+      {name:'Hiddify', icon:'🛡️', androidUrl:'https://play.google.com/store/apps/details?id=app.hiddify.com'}
+    ],
+    ios: [
+      {name:'Sing-box', icon:'📦', iosUrl:'https://apps.apple.com/app/id6673731168'},
+      {name:'Shadowrocket', icon:'🚀', iosUrl:'https://apps.apple.com/app/id932747118'},
+      {name:'Streisand', icon:'🌐', iosUrl:'https://apps.apple.com/app/id6450534064'},
+      {name:'V2Box', icon:'📦', iosUrl:'https://apps.apple.com/app/id6446814690'},
+      {name:'Happ', icon:'🚀', iosUrl:'https://apps.apple.com/app/id6504287215'},
+      {name:'Hiddify', icon:'🛡️', iosUrl:'https://apps.apple.com/app/id6596777532'}
+    ]
+  };
+  function appStoreLink(app, tab){
+    if(tab === 'android') return app.androidUrl || ('https://play.google.com/store/search?q=' + encodeURIComponent(app.name) + '&c=apps');
+    return app.iosUrl || ('https://apps.apple.com/search?term=' + encodeURIComponent(app.name));
+  }
+  function renderApps(tab){
+    const grid = document.getElementById('appsGrid');
+    grid.innerHTML = '';
+    APPS[tab].forEach(app=>{
+      const div = document.createElement('div');
+      div.className = 'app-card';
+      div.innerHTML = `<div class="app-icon">${app.icon}</div><div class="app-name">${app.name}</div>`;
+      div.onclick = () => window.open(appStoreLink(app, tab), '_blank');
+      grid.appendChild(div);
+    });
+  }
+  function setTab(el, tab){
+    document.querySelectorAll('.apps-tab').forEach(t=>t.classList.remove('active'));
+    el.classList.add('active');
+    renderApps(tab);
+  }
+  renderApps('android');
+
+  // ---- live status polling via ?format=info ----
+  async function refreshStatus(){
+    try{
+      const res = await fetch(window.location.pathname + '?format=info');
+      if(!res.ok) return;
+      const info = await res.json();
+      const badge = document.getElementById('statusBadge');
+      badge.setAttribute('data-fa', info.enabled ? 'فعال' : 'غیرفعال');
+      badge.setAttribute('data-en', info.enabled ? 'Active' : 'Inactive');
+      badge.textContent = currentLang === 'fa' ? (info.enabled ? 'فعال' : 'غیرفعال') : (info.enabled ? 'Active' : 'Inactive');
+      badge.className = 'badge i18n ' + (info.enabled ? 'status-active' : 'status-inactive');
+    }catch(e){ /* silent */ }
+  }
+  refreshStatus();
+  setInterval(refreshStatus, 15000);
+
+  // ---- apply saved language on load (after all render fns are defined) ----
+  translatePage();
+
+  // ---- count-up animation for numeric stats ----
+  function animateCount(el){
+    const raw = el.textContent.trim();
+    const match = raw.match(/^([\d.,]+)(.*)$/);
+    if(!match) return;
+    const target = parseFloat(match[1].replace(/,/g, ''));
+    if(isNaN(target)) return;
+    const suffix = match[2];
+    const decimals = (match[1].split('.')[1] || '').length;
+    const duration = 900;
+    const start = performance.now();
+    function step(now){
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = (target * eased).toFixed(decimals) + suffix;
+      if(p < 1) requestAnimationFrame(step);
+      else el.textContent = raw;
+    }
+    requestAnimationFrame(step);
+  }
+  document.querySelectorAll('.stat-num').forEach(el => setTimeout(() => animateCount(el), 300));
+</script>
+</body>
+</html>
