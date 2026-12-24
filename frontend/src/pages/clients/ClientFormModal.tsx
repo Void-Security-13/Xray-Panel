@@ -23,6 +23,7 @@ import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { HttpUtil, RandomUtil } from '@/utils';
 import { DEVICE_LIMIT_ENABLED } from '@/lib/features';
+import { isResellerPortal } from '@/lib/portal';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { DateTimePicker, SelectAllClearButtons } from '@/components/form';
 import { TLS_FLOW_CONTROL } from '@/schemas/primitives';
@@ -71,8 +72,6 @@ interface ClientFormModalProps {
   attachedIds?: number[];
   tgBotEnable?: boolean;
   groups?: string[];
-  // Set where the panel's admin-only settings are not offered.
-  noReverseTag?: boolean;
   save: (
     payload: Record<string, unknown> | SaveCreatePayload,
     meta: SaveMetaEdit | SaveMetaCreate,
@@ -145,7 +144,6 @@ export default function ClientFormModal({
   attachedIds = [],
   tgBotEnable = false,
   groups = [],
-  noReverseTag = false,
   save,
   resetTraffic,
   onOpenChange,
@@ -261,8 +259,8 @@ export default function ClientFormModal({
   );
 
   const showReverseTag = useMemo(
-    () => !noReverseTag && (form.inboundIds || []).some((id) => vlessLikeIds.has(id)),
-    [noReverseTag, form.inboundIds, vlessLikeIds],
+    () => !isResellerPortal() && (form.inboundIds || []).some((id) => vlessLikeIds.has(id)),
+    [form.inboundIds, vlessLikeIds],
   );
 
   const showSecurity = useMemo(

@@ -48,28 +48,5 @@ export interface Me {
   account: Account;
   active: boolean;
   hasToken: boolean;
-  calendar?: 'gregorian' | 'jalalian';
   inbounds: InboundOption[];
-}
-
-export interface Client {
-  id: number;
-  email: string;
-  enable: boolean;
-  totalBytes: number;
-  expiryMs: number;
-  usedBytes: number;
-  up: number;
-  down: number;
-  comment: string;
-  subId: string;
-  uuid: string;
-  password: string;
-  auth: string;
-  flow: string;
-  security: string;
-  group: string;
-  reset: number;
-  inboundIds: number[] | null;
-  online: boolean;
 }

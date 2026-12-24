@@ -51,6 +51,8 @@ func NewResellerController(g *gin.RouterGroup) {
 	r.POST("/clients/del/:id", csrfUnlessBearer, clients.del)
 	r.POST("/clients/reset/:id", csrfUnlessBearer, clients.reset)
 
+	mountResellerPanel(r, clients)
+
 	base := &BaseController{}
 	r.GET("/admin", base.checkLogin, func(c *gin.Context) {
 		c.Redirect(http.StatusFound, c.GetString("base_path")+"panel/reseller")
@@ -161,8 +163,7 @@ func resellerMe(c *gin.Context) {
 			allowed = append(allowed, in)
 		}
 	}
-	calendar, _ := (&service.SettingService{}).GetDatepicker()
-	reply(c, gin.H{"calendar": calendar, "hasToken": row.TokenHash != "", "account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
+	reply(c, gin.H{"hasToken": row.TokenHash != "", "account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
 }
 
 func resellerList(c *gin.Context) {

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { WebSocketClient } from '@/api/websocket';
+import { isResellerPortal } from '@/lib/portal';
 
 type Handler = (payload: unknown) => void;
 
@@ -20,6 +21,8 @@ function getSharedClient(): SharedClient {
 
 export function useWebSocket(handlers: Record<string, Handler>) {
   useEffect(() => {
+    // The socket carries every client's traffic, so resellers poll instead.
+    if (isResellerPortal()) return undefined;
     const client = getSharedClient();
     const entries = Object.entries(handlers);
     for (const [event, fn] of entries) client.on(event, fn);

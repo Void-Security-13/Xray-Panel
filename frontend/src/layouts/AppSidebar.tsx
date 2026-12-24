@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Drawer, Layout, Menu, Modal, Typography } from 'antd';
+import { Drawer, Layout, Menu, Modal, Select, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   ApiOutlined,
@@ -31,7 +31,8 @@ import {
   WalletOutlined,
 } from '@ant-design/icons';
 
-import { HttpUtil } from '@/utils';
+import { HttpUtil, LanguageManager } from '@/utils';
+import { isResellerPortal } from '@/lib/portal';
 import { pauseAnimationsUntilLeave, useTheme } from '@/hooks/useTheme';
 import { useAllSettings } from '@/api/queries/useAllSettings';
 import './AppSidebar.css';
@@ -116,6 +117,23 @@ export function WalletButton({ collapsed }: { collapsed?: boolean }) {
   );
 }
 
+const RESELLER_TABS = new Set(['/', '/clients', '/groups', '/api-docs', LOGOUT_KEY]);
+
+// Resellers have no settings page, so the language is chosen here.
+export function LanguageSelect() {
+  const { i18n } = useTranslation();
+  return (
+    <Select
+      value={i18n.language}
+      style={{ width: '100%' }}
+      onChange={(value) => LanguageManager.setLanguage(value)}
+      options={LanguageManager.supportedLanguages
+        .filter((l) => l.value === 'fa-IR' || l.value === 'en-US')
+        .map((l) => ({ value: l.value, label: l.name }))}
+    />
+  );
+}
+
 function VersionBadge({ version, collapsed }: { version: string; collapsed?: boolean }) {
   if (!version) return null;
   const label = `v${version}`;
@@ -153,7 +171,8 @@ export default function AppSidebar() {
   const { isDark, isUltra, toggleTheme, toggleUltra } = useTheme();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
-  const { allSetting } = useAllSettings();
+  const reseller = isResellerPortal();
+  const { allSetting } = useAllSettings({ enabled: !reseller });
   const showSubFormats = !!(allSetting.subJsonEnable || allSetting.subClashEnable);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed());
@@ -162,7 +181,7 @@ export default function AppSidebar() {
   const currentTheme: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const panelVersion = window.X_UI_CUR_VER || '';
 
-  const tabs = useMemo<{ key: string; icon: IconName; title: string }[]>(() => [
+  const allTabs = useMemo<{ key: string; icon: IconName; title: string }[]>(() => [
     { key: '/', icon: 'dashboard', title: t('menu.dashboard') },
     { key: '/inbounds', icon: 'inbound', title: t('menu.inbounds') },
     { key: '/clients', icon: 'team', title: t('menu.clients') },
@@ -175,6 +194,10 @@ export default function AppSidebar() {
     { key: '/api-docs', icon: 'apidocs', title: t('menu.apiDocs') },
     { key: LOGOUT_KEY, icon: 'logout', title: t('logout') },
   ], [t]);
+  const tabs = useMemo(
+    () => (reseller ? allTabs.filter((tab) => RESELLER_TABS.has(tab.key)) : allTabs),
+    [allTabs, reseller],
+  );
 
   const navItems = useMemo(() => tabs.filter((tab) => tab.icon !== 'logout'), [tabs]);
   const utilItems = useMemo(() => tabs.filter((tab) => tab.icon === 'logout'), [tabs]);
@@ -234,7 +257,8 @@ export default function AppSidebar() {
   const openLink = useCallback(async (key: string) => {
     if (key === LOGOUT_KEY) {
       await HttpUtil.post('/logout');
-      window.location.href = window.X_UI_BASE_PATH || '/';
+      window.location.href = window.X_UI_LOGIN_PATH || window.X_UI_BASE_PATH || '/';
+      if (window.X_UI_LOGIN_PATH) window.location.reload();
       return;
     }
     navigate(key);
@@ -310,6 +334,7 @@ export default function AppSidebar() {
           onClick={onMenuClick}
         />
         <div className="sider-footer">
+          {reseller && !collapsed && <LanguageSelect />}
           <WalletButton collapsed={collapsed} />
           <VersionBadge version={panelVersion} collapsed={collapsed} />
         </div>
@@ -370,6 +395,7 @@ export default function AppSidebar() {
           onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <div className="drawer-footer">
+          {reseller && <LanguageSelect />}
           <WalletButton />
           <VersionBadge version={panelVersion} />
         </div>

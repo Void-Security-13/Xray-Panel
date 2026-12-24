@@ -27,6 +27,9 @@ interface Window {
   X_UI_BASE_PATH?: string;
   X_UI_CUR_VER?: string;
   X_UI_DB_TYPE?: string;
+  X_UI_RESELLER?: boolean;
+  // Where an expired session is sent; the panel root by default.
+  X_UI_LOGIN_PATH?: string;
   __SUB_PAGE_DATA__?: SubPageData;
 }
 

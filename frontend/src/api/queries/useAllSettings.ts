@@ -14,7 +14,7 @@ async function fetchAllSetting(): Promise<AllSettingInput | null> {
   return validated.obj;
 }
 
-export function useAllSettings() {
+export function useAllSettings({ enabled = true } = {}) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<AllSetting>(() => new AllSetting());
   const [extraSpinning, setExtraSpinning] = useState(false);
@@ -22,6 +22,7 @@ export function useAllSettings() {
   const query = useQuery({
     queryKey: keys.settings.all(),
     queryFn: fetchAllSetting,
+    enabled,
     staleTime: Infinity,
   });
 

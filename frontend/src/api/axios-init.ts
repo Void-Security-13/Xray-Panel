@@ -95,7 +95,7 @@ export function setupAxios(): void {
         if (!sessionExpired) {
           sessionExpired = true;
           const basePath = window.X_UI_BASE_PATH || '/';
-          window.location.replace(basePath);
+          window.location.replace(window.X_UI_LOGIN_PATH || basePath);
         }
         return new Promise(() => {});
       }

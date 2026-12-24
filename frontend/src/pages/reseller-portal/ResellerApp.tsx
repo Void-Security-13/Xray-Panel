@@ -1,61 +1,128 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { createHashRouter, RouterProvider } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Col, ConfigProvider, Drawer, Form, Input, Layout, Menu, Progress, Row, Select, Space, Spin, Statistic, Tag, message } from 'antd';
-import { ApiOutlined, DashboardOutlined, LogoutOutlined, MenuOutlined, TeamOutlined } from '@ant-design/icons';
+import { Button, Card, Col, ConfigProvider, Form, Input, Layout, Progress, Row, Space, Spin, Statistic, Tag, message } from 'antd';
 
-import { setDatepicker } from '@/hooks/useDatepicker';
-import { pauseAnimationsUntilLeave, useTheme } from '@/hooks/useTheme';
-import { DonateButton, ThemeCycleButton, WalletButton } from '@/layouts/AppSidebar';
-import { LanguageManager } from '@/utils';
-import '@/layouts/AppSidebar.css';
-import '@/styles/page-shell.css';
+import { keys } from '@/api/queryKeys';
+import { useTheme } from '@/hooks/useTheme';
+import AppSidebar, { LanguageSelect } from '@/layouts/AppSidebar';
+import ClientsPage from '@/pages/clients/ClientsPage';
+import GroupsPage from '@/pages/groups/GroupsPage';
+import { HttpUtil } from '@/utils';
 
 import ApiDocs from './ApiDocs';
-import Clients from './Clients';
-import { GB, call, type Client, type Me } from './api';
+import { GB, call, type Me } from './api';
 
-type Page = 'dashboard' | 'clients' | 'api';
+const REFRESH_MS = 20_000;
 
-function pageFromHash(): Page {
-  const hash = window.location.hash.slice(1);
-  return hash === 'clients' || hash === 'api' ? hash : 'dashboard';
-}
+type Tr = (persian: string, english: string) => string;
 
-export default function ResellerApp() {
-  const { isDark, isUltra, toggleTheme, toggleUltra, antdThemeConfig } = useTheme();
+function useTr(): Tr {
   const { i18n } = useTranslation();
   const fa = i18n.language === 'fa-IR';
-  const tr = useCallback((persian: string, english: string) => (fa ? persian : english), [fa]);
+  return useCallback((persian: string, english: string) => (fa ? persian : english), [fa]);
+}
 
-  const [messageApi, messageContext] = message.useMessage();
-  const [loading, setLoading] = useState(true);
-  const [me, setMe] = useState<Me | null>(null);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [page, setPage] = useState<Page>(pageFromHash);
-  const [drawer, setDrawer] = useState(false);
+function useMe() {
+  return useQuery({
+    queryKey: ['reseller', 'me'],
+    queryFn: async () => {
+      const reply = await call<Me>('me');
+      if (reply.success && reply.obj) return reply.obj;
+      if (reply.status === 401) return null;
+      throw new Error(reply.msg);
+    },
+    refetchInterval: (query) => (query.state.data ? REFRESH_MS : false),
+  });
+}
 
-  const load = useCallback(async () => {
-    const account = await call<Me>('me');
-    if (account.success && account.obj) {
-      // Set here so the date picker never asks the admin API for it.
-      setDatepicker(account.obj.calendar || 'gregorian');
-      setMe(account.obj);
-      const list = await call<Client[]>('clients');
-      if (list.success) setClients(list.obj || []);
-    } else if (account.status === 401) {
-      setMe(null);
-    }
-    setLoading(false);
-  }, []);
+// The same frame the admin pages use.
+function Page({ children }: { children: ReactNode }) {
+  const { isDark, isUltra, antdThemeConfig } = useTheme();
+  const classes = ['groups-page', isDark ? 'is-dark' : '', isUltra ? 'is-ultra' : ''].filter(Boolean).join(' ');
+  return (
+    <ConfigProvider theme={antdThemeConfig}>
+      <Layout className={classes}>
+        <AppSidebar />
+        <Layout className="content-shell">
+          <Layout.Content className="content-area">{children}</Layout.Content>
+        </Layout>
+      </Layout>
+    </ConfigProvider>
+  );
+}
 
-  // Refreshed while open, so online state and traffic stay current.
-  const signedIn = me !== null;
-  useEffect(() => {
-    load();
-    if (!signedIn) return undefined;
-    const timer = setInterval(load, 10_000);
-    return () => clearInterval(timer);
-  }, [load, signedIn]);
+function Dashboard() {
+  const tr = useTr();
+  const { data: me } = useMe();
+  const clients = useQuery({
+    queryKey: keys.clients.all(),
+    queryFn: async () => {
+      const msg = await HttpUtil.get<{ enable?: boolean }[]>('/panel/api/clients/list', undefined, { silent: true });
+      if (!msg?.success) throw new Error(msg?.msg);
+      return msg.obj || [];
+    },
+    refetchInterval: REFRESH_MS,
+  }).data || [];
+  if (!me) return null;
+  const { account } = me;
+  const left = account.quotaBytes ? Math.max(account.quotaBytes - account.usedBytes, 0) : null;
+  const stats: [string, string | number][] = [
+    [tr('حجم کل', 'Total'), account.quotaBytes ? `${(account.quotaBytes / GB).toFixed(1)} GB` : '∞'],
+    [tr('مصرف شده', 'Used'), `${(account.usedBytes / GB).toFixed(2)} GB`],
+    [tr('باقی مانده', 'Remaining'), left === null ? '∞' : `${(left / GB).toFixed(2)} GB`],
+    [tr('انقضا', 'Expires'), account.expiryMs ? new Date(account.expiryMs).toLocaleDateString(tr('fa-IR', 'en-GB')) : '∞'],
+    [tr('کاربرها', 'Clients'), clients.length],
+    [tr('کاربرهای فعال', 'Active clients'), clients.filter((c) => c.enable).length],
+  ];
+  return (
+    <Page>
+      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+        <Card title={account.username} extra={<Tag color={me.active ? 'green' : 'red'}>{me.active ? tr('فعال', 'Active') : tr('تمام شده', 'Used up')}</Tag>}>
+          <div style={{ textAlign: 'center' }}>
+            <Progress
+              type="dashboard"
+              percent={account.quotaBytes ? Math.min(Math.round((account.usedBytes / account.quotaBytes) * 100), 100) : 0}
+            />
+          </div>
+        </Card>
+        <Card>
+          <Row gutter={[16, 16]}>
+            {stats.map(([title, value]) => (
+              <Col span={12} key={title}><Statistic title={title} value={value} /></Col>
+            ))}
+          </Row>
+        </Card>
+      </Space>
+    </Page>
+  );
+}
+
+function ApiPage() {
+  const tr = useTr();
+  const { data: me, refetch } = useMe();
+  if (!me) return null;
+  return (
+    <Page>
+      <ApiDocs me={me} reload={() => { refetch(); }} tr={tr} />
+    </Page>
+  );
+}
+
+// A hash router, so a reload never asks the server for an unknown path.
+const router = createHashRouter([
+  { path: '/', element: <Dashboard /> },
+  { path: '/clients', element: <ClientsPage /> },
+  { path: '/groups', element: <GroupsPage /> },
+  { path: '/api-docs', element: <ApiPage /> },
+]);
+
+function Login() {
+  const tr = useTr();
+  const { antdThemeConfig } = useTheme();
+  const [messageApi, context] = message.useMessage();
 
   const login = async (values: { username: string; password: string }) => {
     const reply = await call('login', values);
@@ -63,167 +130,46 @@ export default function ResellerApp() {
       messageApi.error(tr('نام کاربری یا رمز اشتباه است', 'Wrong username or password'));
       return;
     }
-    load();
+    // A full reload starts with the new session and no cached data.
+    window.location.reload();
   };
-
-  const go = async (key: string) => {
-    setDrawer(false);
-    if (key === 'logout') {
-      await call('logout', {});
-      setMe(null);
-      return;
-    }
-    window.location.hash = key;
-    setPage(key as Page);
-  };
-
-  const cycleTheme = (id: string) => {
-    pauseAnimationsUntilLeave(id);
-    if (!isDark) {
-      toggleTheme();
-      if (isUltra) toggleUltra();
-    } else if (!isUltra) {
-      toggleUltra();
-    } else {
-      toggleUltra();
-      toggleTheme();
-    }
-  };
-
-  const language = (
-    <Select
-      value={i18n.language}
-      style={{ width: '100%' }}
-      onChange={(value) => LanguageManager.setLanguage(value)}
-      options={LanguageManager.supportedLanguages.filter((l) => l.value === 'fa-IR' || l.value === 'en-US').map((l) => ({ value: l.value, label: l.name }))}
-    />
-  );
-
-  const theme = isDark ? 'dark' : 'light';
-  const classes = [page === 'clients' ? 'clients-page' : 'groups-page', isDark ? 'is-dark' : '', isUltra ? 'is-ultra' : ''].filter(Boolean).join(' ');
-
-  const brand = (id: string) => (
-    <div className="sider-brand">
-      <div className="brand-block"><span className="brand-text">Void Security 13</span></div>
-      <div className="brand-actions">
-        <DonateButton ariaLabel="Telegram: VoidSecurity13" />
-        <ThemeCycleButton id={id} isDark={isDark} isUltra={isUltra} onCycle={() => cycleTheme(id)} ariaLabel={tr('تم', 'Theme')} />
-      </div>
-    </div>
-  );
-
-  const menu = (
-    <>
-      <Menu
-        theme={theme}
-        mode="inline"
-        className="sider-nav drawer-menu"
-        selectedKeys={[page]}
-        onClick={({ key }) => go(key)}
-        items={[
-          { key: 'dashboard', icon: <DashboardOutlined />, label: tr('داشبورد', 'Overview') },
-          { key: 'clients', icon: <TeamOutlined />, label: tr('کاربرها', 'Clients') },
-          { key: 'api', icon: <ApiOutlined />, label: tr('مستندات API', 'API Docs') },
-          { key: 'logout', icon: <LogoutOutlined />, label: tr('خروج', 'Log Out') },
-        ]}
-      />
-      <div className="sider-footer">
-        {language}
-        <WalletButton />
-      </div>
-    </>
-  );
-
-  const account = me?.account;
-  const left = account && account.quotaBytes ? Math.max(account.quotaBytes - account.usedBytes, 0) : null;
 
   return (
-    <ConfigProvider theme={antdThemeConfig} direction={fa ? 'rtl' : 'ltr'}>
-      {messageContext}
-      <Layout className={classes} dir={fa ? 'rtl' : 'ltr'}>
-        {me && (
-          <div className="ant-sidebar">
-            <Layout.Sider theme={theme} width={220} breakpoint="md" collapsedWidth={0} trigger={null}>
-              {brand('theme-cycle')}
-              {menu}
-            </Layout.Sider>
-            <Drawer
-              placement={fa ? 'right' : 'left'}
-              closable={false}
-              open={drawer}
-              rootClassName={theme}
-              size="min(82vw, 320px)"
-              styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column' } }}
-              onClose={() => setDrawer(false)}
-            >
-              {brand('theme-cycle-drawer')}
-              {menu}
-            </Drawer>
-            {!drawer && (
-              <button className="drawer-handle" type="button" aria-label="menu" onClick={() => setDrawer(true)}>
-                <MenuOutlined />
-              </button>
-            )}
-          </div>
-        )}
-        <Layout className="content-shell">
-          <Layout.Content className="content-area">
-            {loading ? <Spin size="large" /> : !me ? (
-              <Card title="Void Security 13" style={{ maxWidth: 360, margin: '10vh auto' }}>
-                <Form layout="vertical" onFinish={login}>
-                  <Form.Item name="username" label={tr('نام کاربری', 'Username')} rules={[{ required: true }]}>
-                    <Input dir="ltr" autoComplete="username" />
-                  </Form.Item>
-                  <Form.Item name="password" label={tr('رمز عبور', 'Password')} rules={[{ required: true }]}>
-                    <Input.Password dir="ltr" autoComplete="current-password" />
-                  </Form.Item>
-                  <Space orientation="vertical" style={{ width: '100%' }}>
-                    <Button type="primary" htmlType="submit" block>{tr('ورود', 'Log In')}</Button>
-                    {language}
-                  </Space>
-                </Form>
-              </Card>
-            ) : page === 'clients' ? (
-              <Clients me={me} clients={clients} reload={load} tr={tr} />
-            ) : page === 'api' ? (
-              <ApiDocs me={me} reload={load} tr={tr} />
-            ) : account && (
-              <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-                <Card title={account.username} extra={<Tag color={me.active ? 'green' : 'red'}>{me.active ? tr('فعال', 'Active') : tr('تمام شده', 'Used up')}</Tag>}>
-                  <div style={{ textAlign: 'center' }}>
-                    <Progress
-                      type="dashboard"
-                      percent={account.quotaBytes ? Math.min(Math.round((account.usedBytes / account.quotaBytes) * 100), 100) : 0}
-                    />
-                  </div>
-                </Card>
-                <Card>
-                  <Row gutter={[16, 16]}>
-                    <Col span={12}>
-                      <Statistic title={tr('حجم کل', 'Total')} value={account.quotaBytes ? `${(account.quotaBytes / GB).toFixed(1)} GB` : '∞'} />
-                    </Col>
-                    <Col span={12}>
-                      <Statistic title={tr('مصرف شده', 'Used')} value={`${(account.usedBytes / GB).toFixed(2)} GB`} />
-                    </Col>
-                    <Col span={12}>
-                      <Statistic title={tr('باقی مانده', 'Remaining')} value={left === null ? '∞' : `${(left / GB).toFixed(2)} GB`} />
-                    </Col>
-                    <Col span={12}>
-                      <Statistic title={tr('انقضا', 'Expires')} value={account.expiryMs ? new Date(account.expiryMs).toLocaleDateString(tr('fa-IR', 'en-GB')) : '∞'} />
-                    </Col>
-                    <Col span={12}>
-                      <Statistic title={tr('کاربرها', 'Clients')} value={clients.length} />
-                    </Col>
-                    <Col span={12}>
-                      <Statistic title={tr('کاربرهای فعال', 'Active clients')} value={clients.filter((c) => c.enable).length} />
-                    </Col>
-                  </Row>
-                </Card>
-              </Space>
-            )}
-          </Layout.Content>
-        </Layout>
-      </Layout>
+    <ConfigProvider theme={antdThemeConfig}>
+      {context}
+      <Card title="Void Security 13" style={{ maxWidth: 360, margin: '10vh auto' }}>
+        <Form layout="vertical" onFinish={login}>
+          <Form.Item name="username" label={tr('نام کاربری', 'Username')} rules={[{ required: true }]}>
+            <Input dir="ltr" autoComplete="username" />
+          </Form.Item>
+          <Form.Item name="password" label={tr('رمز عبور', 'Password')} rules={[{ required: true }]}>
+            <Input.Password dir="ltr" autoComplete="current-password" />
+          </Form.Item>
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <Button type="primary" htmlType="submit" block>{tr('ورود', 'Log In')}</Button>
+            <LanguageSelect />
+          </Space>
+        </Form>
+      </Card>
     </ConfigProvider>
   );
+}
+
+export default function ResellerApp() {
+  const { data: me, isLoading } = useMe();
+  const queryClient = useQueryClient();
+
+  // The admin pages update over a socket; here the client data is polled.
+  const signedIn = !!me;
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const timer = setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: keys.clients.root() });
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [signedIn, queryClient]);
+
+  if (isLoading) return <Spin size="large" />;
+  if (!me) return <Login />;
+  return <RouterProvider router={router} />;
 }

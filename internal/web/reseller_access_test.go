@@ -208,6 +208,69 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 		t.Fatalf("renamed = %+v, %v", renamed, err)
 	}
 
+	// The portal runs the admin pages against a copy limited to own clients.
+	stranger := &model.ClientRecord{Email: "stranger", SubID: "stranger-sub-0001", Group: "theirs", Enable: true}
+	if err := database.GetDB().Create(stranger).Error; err != nil {
+		t.Fatalf("stranger: %v", err)
+	}
+	portal := func(method, path, body string) string {
+		return call(method, "/reseller/panel/api/"+path, body, csrf.Obj).Body.String()
+	}
+	for _, path := range []string{"clients/list", "clients/list/paged?page=1&pageSize=25", "clients/groups", "clients/groups/theirs/emails"} {
+		got := portal(http.MethodGet, path, "")
+		if !strings.Contains(got, `"success":true`) || strings.Contains(got, "stranger") || strings.Contains(got, "theirs") {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	for _, path := range []string{"clients/get/stranger", "clients/links/stranger", "clients/subLinks/stranger-sub-0001"} {
+		if got := portal(http.MethodGet, path, ""); !strings.Contains(got, `"success":false`) {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	for path, body := range map[string]string{
+		"clients/update/stranger":       `{"email":"stranger","enable":false}`,
+		"clients/del/stranger":          ``,
+		"clients/bulkDel":               `{"emails":["carol","stranger"]}`,
+		"clients/bulkAdjust":            `{"emails":["stranger"],"addDays":1}`,
+		"clients/resetTraffic/stranger": ``,
+		"clients/groups/bulkAdd":        `{"emails":["stranger"],"group":"mine"}`,
+		"clients/stranger/detach":       `{"inboundIds":[1]}`,
+		"clients/bulkResetTraffic":      `{"emails":["stranger"]}`,
+	} {
+		if got := portal(http.MethodPost, path, body); !strings.Contains(got, `"success":false`) {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	portal(http.MethodPost, "clients/groups/delete", `{"name":"theirs"}`)
+	var kept model.ClientRecord
+	if err := database.GetDB().Where("email = ?", "stranger").First(&kept).Error; err != nil || !kept.Enable || kept.Group != "theirs" {
+		t.Fatalf("stranger changed: %+v, %v", kept, err)
+	}
+	for _, step := range [][2]string{
+		{"clients/add", fmt.Sprintf(`{"client":{"email":"erin","totalGB":100,"enable":true,"limitIp":5},"inboundIds":[%d]}`, inbound.Id)},
+		{"clients/update/erin", `{"email":"erin","totalGB":200,"enable":true,"comment":"portal"}`},
+		{"clients/groups/create", `{"name":"empty"}`},
+		{"clients/groups/bulkAdd", `{"emails":["erin"],"group":"mine"}`},
+		{"clients/groups/rename", `{"oldName":"mine","newName":"ours"}`},
+	} {
+		if got := portal(http.MethodPost, step[0], step[1]); !strings.Contains(got, `"success":true`) {
+			t.Fatalf("%s: %s", step[0], got)
+		}
+	}
+	var erin model.ClientRecord
+	if err := database.GetDB().Where("email = ?", "erin").First(&erin).Error; err != nil || erin.TotalGB != 200 || erin.LimitIP != 0 || erin.Group != "ours" {
+		t.Fatalf("erin = %+v, %v", erin, err)
+	}
+	if got := portal(http.MethodGet, "clients/groups", ""); !strings.Contains(got, `"empty"`) || !strings.Contains(got, `"ours"`) {
+		t.Errorf("groups: %s", got)
+	}
+	if got := portal(http.MethodPost, "clients/del/erin", ""); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("portal delete: %s", got)
+	}
+	if code := bearer(http.MethodGet, "/reseller/panel/api/clients/list", "").Code; code != http.StatusUnauthorized {
+		t.Errorf("token reached the portal API: %d", code)
+	}
+
 	for _, path := range []string{"/panel/api/inbounds/list", "/reseller/admin/api/list"} {
 		if code := bearer(http.MethodGet, path, "").Code; code == http.StatusOK {
 			t.Errorf("token reached %s", path)

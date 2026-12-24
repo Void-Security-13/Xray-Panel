@@ -99,56 +99,64 @@ func (a *resellerClients) add(c *gin.Context) {
 		reply(c, nil, err)
 		return
 	}
-	account := reseller.AccountOf(row)
-	switch {
-	case !account.Active(time.Now()):
-		reply(c, nil, localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired"))
-		return
-	case !reseller.ValidName(form.Name):
-		reply(c, nil, localized(c, "نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -", "user name: 3-32 characters, letters, digits, _ . -"))
-		return
-	case form.TotalBytes < 0 || form.Days < 0 || form.Days > maxDays || len(form.Comment) > 500 || !form.valid(model.Client{}):
+	if form.Days < 0 || form.Days > maxDays {
 		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
-		return
-	case !account.CanUse(form.Inbounds...):
-		reply(c, nil, localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound"))
 		return
 	}
 	client := model.Client{
-		Email: form.Name, SubID: uuid.NewString(), Enable: true,
+		Email: form.Name, Enable: form.Enable == nil || *form.Enable,
 		TotalGB: form.TotalBytes, ExpiryTime: expiryFor(form.Days, form.Delayed), Comment: form.Comment,
 	}
-	form.apply(&client)
-	payload := &service.ClientCreatePayload{Client: client, InboundIds: slices.Clone(form.Inbounds)}
+	reply(c, nil, a.create(c, row, client, form.clientFields, form.Inbounds))
+}
+
+// create makes a client owned by the reseller, after checking everything the
+// reseller chose.
+func (a *resellerClients) create(c *gin.Context, row *model.Reseller, client model.Client, chosen clientFields, inbounds []int) error {
+	account := reseller.AccountOf(row)
+	switch {
+	case !account.Active(time.Now()):
+		return localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired")
+	case !reseller.ValidName(client.Email):
+		return localized(c, "نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -", "user name: 3-32 characters, letters, digits, _ . -")
+	case client.TotalGB < 0 || len(client.Comment) > 500 || !chosen.valid(model.Client{}):
+		return localized(c, "مقدار نامعتبر است", "invalid value")
+	case !account.CanUse(inbounds...):
+		return localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound")
+	}
+	enable := client.Enable
+	client.Enable = true
+	chosen.apply(&client)
+	if client.SubID == "" {
+		client.SubID = uuid.NewString()
+	}
+	payload := &service.ClientCreatePayload{Client: client, InboundIds: slices.Clone(inbounds)}
 
 	reseller.Lock.Lock()
 	defer reseller.Lock.Unlock()
 	// Create would take over an existing client that has the same name and subId.
 	var used int64
-	if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", form.Name).Count(&used).Error; err != nil {
-		reply(c, nil, err)
-		return
+	if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", client.Email).Count(&used).Error; err != nil {
+		return err
 	}
-	taken, err := form.taken(form.Name)
+	taken, err := chosen.taken(client.Email)
 	if err != nil {
-		reply(c, nil, err)
-		return
+		return err
 	}
 	if used > 0 || taken {
-		reply(c, nil, localized(c, "این نام یا مشخصه قبلا استفاده شده است", "the name or a credential is already in use"))
-		return
+		return localized(c, "این نام یا مشخصه قبلا استفاده شده است", "the name or a credential is already in use")
 	}
 	needRestart, err := a.clientService.Create(&a.inboundService, payload)
 	// A partly applied create still leaves a client behind, which must be owned.
-	owned, claimErr := reseller.Claim(row.Id, form.Name, payload.Client.SubID)
+	owned, claimErr := reseller.Claim(row.Id, client.Email, payload.Client.SubID)
 	// A new client is always created switched on.
-	if err == nil && claimErr == nil && owned && form.Enable != nil && !*form.Enable {
-		record, recordErr := a.clientService.GetRecordByEmail(nil, form.Name)
+	if err == nil && claimErr == nil && owned && !enable {
+		record, recordErr := a.clientService.GetRecordByEmail(nil, client.Email)
 		if err = recordErr; err == nil {
 			off := record.ToClient()
 			off.Enable = false
 			var restart bool
-			restart, err = a.clientService.UpdateByEmail(&a.inboundService, form.Name, *off)
+			restart, err = a.clientService.UpdateByEmail(&a.inboundService, client.Email, *off)
 			needRestart = needRestart || restart
 		}
 	}
@@ -157,10 +165,24 @@ func (a *resellerClients) add(c *gin.Context) {
 	}
 	if err != nil || claimErr != nil {
 		logger.Warning("reseller client add:", errors.Join(err, claimErr))
-		reply(c, nil, localized(c, "ساخته نشد؛ شاید این نام قبلا استفاده شده باشد", "not created; the name may already be in use"))
-		return
+		return localized(c, "ساخته نشد؛ شاید این نام قبلا استفاده شده باشد", "not created; the name may already be in use")
 	}
-	reply(c, nil, nil)
+	return nil
+}
+
+// clientChange is an edit of one client; omitted fields keep their value.
+type clientChange struct {
+	TotalBytes *int64 `json:"totalBytes"`
+	// Days restarts the expiry from now, 0 removes it.
+	Days    *int `json:"days"`
+	Delayed bool `json:"delayed"`
+	// AddDays extends an existing expiry and leaves a client without one alone.
+	AddDays  int     `json:"addDays"`
+	Comment  *string `json:"comment"`
+	Enable   *bool   `json:"enable"`
+	Inbounds []int   `json:"inbounds"`
+	Name     string  `json:"name"`
+	clientFields
 }
 
 func (a *resellerClients) update(c *gin.Context) {
@@ -168,20 +190,7 @@ func (a *resellerClients) update(c *gin.Context) {
 	if row == nil {
 		return
 	}
-	// Omitted fields keep their value.
-	var form struct {
-		TotalBytes *int64 `json:"totalBytes"`
-		// Days restarts the expiry from now, 0 removes it.
-		Days    *int `json:"days"`
-		Delayed bool `json:"delayed"`
-		// AddDays extends an existing expiry and leaves a client without one alone.
-		AddDays  int     `json:"addDays"`
-		Comment  *string `json:"comment"`
-		Enable   *bool   `json:"enable"`
-		Inbounds []int   `json:"inbounds"`
-		Name     string  `json:"name"`
-		clientFields
-	}
+	var form clientChange
 	id, err := strconv.Atoi(c.Param("id"))
 	if err == nil {
 		err = c.ShouldBindJSON(&form)
@@ -190,37 +199,35 @@ func (a *resellerClients) update(c *gin.Context) {
 		reply(c, nil, err)
 		return
 	}
+	reply(c, nil, a.change(c, row, id, form))
+}
+
+func (a *resellerClients) change(c *gin.Context, row *model.Reseller, id int, form clientChange) error {
 	if (form.TotalBytes != nil && *form.TotalBytes < 0) || (form.Days != nil && (*form.Days < 0 || *form.Days > maxDays)) ||
-		form.AddDays < -3650 || form.AddDays > 3650 || (form.Comment != nil && len(*form.Comment) > 500) {
-		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
-		return
+		form.AddDays < -maxDays || form.AddDays > maxDays || (form.Comment != nil && len(*form.Comment) > 500) {
+		return localized(c, "عدد نامعتبر است", "invalid number")
 	}
 	account := reseller.AccountOf(row)
-	if form.Enable != nil && *form.Enable && !account.Active(time.Now()) {
-		reply(c, nil, localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired"))
-		return
-	}
 	if len(form.Inbounds) > 0 && !account.CanUse(form.Inbounds...) {
-		reply(c, nil, localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound"))
-		return
+		return localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound")
 	}
 
 	reseller.Lock.Lock()
 	defer reseller.Lock.Unlock()
 	client, err := reseller.Owned(row.Id, id)
 	if err != nil {
-		reply(c, nil, err)
-		return
+		return err
 	}
 	record, err := a.clientService.GetRecordByEmail(nil, client.Email)
 	if err != nil {
-		reply(c, nil, err)
-		return
+		return err
 	}
 	updated := record.ToClient()
+	if form.Enable != nil && *form.Enable && !updated.Enable && !account.Active(time.Now()) {
+		return localized(c, "اعتبار یا حجم نمایندگی تمام شده است", "the reseller account is used up or expired")
+	}
 	if !form.valid(*updated) || (form.Name != "" && form.Name != client.Email && !reseller.ValidName(form.Name)) {
-		reply(c, nil, localized(c, "مقدار نامعتبر است", "invalid value"))
-		return
+		return localized(c, "مقدار نامعتبر است", "invalid value")
 	}
 	// Only new values are compared, so an older shared one does not block edits.
 	chosen := form.clientFields
@@ -234,18 +241,15 @@ func (a *resellerClients) update(c *gin.Context) {
 	}
 	taken, err := chosen.taken(client.Email)
 	if err != nil {
-		reply(c, nil, err)
-		return
+		return err
 	}
 	if taken {
-		reply(c, nil, localized(c, "این مشخصه قبلا استفاده شده است", "the credential is already in use"))
-		return
+		return localized(c, "این مشخصه قبلا استفاده شده است", "the credential is already in use")
 	}
 	if form.Name != "" && form.Name != client.Email {
 		// Count what was used before the counter moves to the new name.
 		if err := reseller.Settle(); err != nil {
-			reply(c, nil, err)
-			return
+			return err
 		}
 		updated.Email = form.Name
 	}
@@ -282,7 +286,7 @@ func (a *resellerClients) update(c *gin.Context) {
 		needRestart = needRestart || restart
 	}
 	a.changed(needRestart)
-	reply(c, nil, err)
+	return err
 }
 
 // moveClient attaches and detaches to match wanted. Inbounds the reseller is not

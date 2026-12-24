@@ -100,6 +100,19 @@ func (s *ClientService) ListPaged(inboundSvc *InboundService, settingSvc *Settin
 	if err != nil {
 		return nil, err
 	}
+	groupRows, err := s.ListGroups()
+	if err != nil {
+		return nil, err
+	}
+	groups := make([]string, 0, len(groupRows))
+	for _, g := range groupRows {
+		groups = append(groups, g.Name)
+	}
+	return s.PageClients(all, groups, inboundSvc, settingSvc, params), nil
+}
+
+// PageClients filters, sorts and pages the given clients.
+func (s *ClientService) PageClients(all []ClientWithAttachments, groups []string, inboundSvc *InboundService, settingSvc *SettingService, params ClientPageParams) *ClientPageResponse {
 	total := len(all)
 
 	pageSize := params.PageSize
@@ -203,15 +216,6 @@ func (s *ClientService) ListPaged(inboundSvc *InboundService, settingSvc *Settin
 		items = append(items, toClientSlim(c))
 	}
 
-	groupRows, gErr := s.ListGroups()
-	if gErr != nil {
-		return nil, gErr
-	}
-	groups := make([]string, 0, len(groupRows))
-	for _, g := range groupRows {
-		groups = append(groups, g.Name)
-	}
-
 	return &ClientPageResponse{
 		Items:    items,
 		Total:    total,
@@ -220,7 +224,7 @@ func (s *ClientService) ListPaged(inboundSvc *InboundService, settingSvc *Settin
 		PageSize: pageSize,
 		Summary:  summary,
 		Groups:   groups,
-	}, nil
+	}
 }
 
 func buildClientsSummary(all []ClientWithAttachments, onlineSet map[string]struct{}, nowMs, expireDiffMs, trafficDiffBytes int64) ClientsSummary {
