@@ -492,7 +492,11 @@ main() {
   DIR="$HOME/void-panel"
   # Earlier installs keep the folder they already use.
   if [ -d "$HOME/Xray-Panel-331" ]; then DIR="$HOME/Xray-Panel-331"; fi
-  if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only
+  # Not a pull: it fails for good once the branch's history has been rewritten.
+  # --keep moves to the new files and still refuses to overwrite local edits.
+  if [ -d "$DIR/.git" ]; then
+    git -C "$DIR" fetch --depth 1 origin v3.3.1-void
+    git -C "$DIR" reset -q --keep FETCH_HEAD
   else git clone --depth 1 -b v3.3.1-void https://github.com/Void-Security-13/Xray-Panel.git "$DIR"
   fi
   cd "$DIR"
