@@ -143,9 +143,14 @@ func (a *resellerClients) add(c *gin.Context) {
 	owned, claimErr := reseller.Claim(row.Id, form.Name, payload.Client.SubID)
 	// A new client is always created switched on.
 	if err == nil && claimErr == nil && owned && form.Enable != nil && !*form.Enable {
-		var restart bool
-		_, restart, err = a.clientService.SetClientEnableByEmail(&a.inboundService, form.Name, false)
-		needRestart = needRestart || restart
+		record, recordErr := a.clientService.GetRecordByEmail(nil, form.Name)
+		if err = recordErr; err == nil {
+			off := record.ToClient()
+			off.Enable = false
+			var restart bool
+			restart, err = a.clientService.UpdateByEmail(&a.inboundService, form.Name, *off)
+			needRestart = needRestart || restart
+		}
 	}
 	if needRestart || owned {
 		a.changed(needRestart)
