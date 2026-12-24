@@ -11,16 +11,20 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
+	"github.com/op/go-logging"
 	"github.com/robfig/cron/v3"
 )
 
 // A signed-in reseller must reach nothing that belongs to the administrator.
 func TestResellerSessionHasNoAdminAccess(t *testing.T) {
+	// Refused requests are logged.
+	logger.InitLogger(logging.ERROR)
 	if err := database.InitDB(filepath.Join(t.TempDir(), "x-ui.db")); err != nil {
 		t.Fatal(err)
 	}

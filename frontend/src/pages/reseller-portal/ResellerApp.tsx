@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
