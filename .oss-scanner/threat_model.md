@@ -281,7 +281,7 @@ a Go test in the package that owns the bug, using the real DB helpers and the
 real router rather than mocks. Say plainly what was executed and what was
 only read.
 
-Patches should fix the root cause, follow `CLAUDE.md` in the repository
+Patches should fix the root cause, follow the repository conventions
 (comments at most two lines, stdlib `testing`, state-changing inbound/client
 operations dispatched through `runtime.Runtime`, a migration for any model
 change), and include a regression test that fails without the fix. Merge

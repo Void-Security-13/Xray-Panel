@@ -3114,7 +3114,7 @@ export const sections: readonly Section[] = [
     id: 'mcp',
     title: 'MCP',
     description:
-      'Model Context Protocol endpoint for AI agents (Claude, Cursor, VS Code). Point an MCP client at this URL with an admin Bearer token; restricted token scopes are refused.',
+      'Model Context Protocol endpoint for AI agents (Cursor, VS Code). Point an MCP client at this URL with an admin Bearer token; restricted token scopes are refused.',
     endpoints: [
       {
         method: 'POST',
