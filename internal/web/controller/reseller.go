@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -166,8 +167,44 @@ func resellerMe(c *gin.Context) {
 	reply(c, gin.H{"hasToken": row.TokenHash != "", "account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
 }
 
+// resellerSummary is a reseller together with what its clients add up to.
+type resellerSummary struct {
+	model.Reseller
+	Clients        int   `json:"clients"`
+	ActiveClients  int   `json:"activeClients"`
+	OnlineClients  int   `json:"onlineClients"`
+	AllocatedBytes int64 `json:"allocatedBytes"`
+}
+
+func summarize(accounts []model.Reseller, online []string) ([]resellerSummary, error) {
+	out := make([]resellerSummary, 0, len(accounts))
+	for _, account := range accounts {
+		clients, err := reseller.Clients(account.Id)
+		if err != nil {
+			return nil, err
+		}
+		row := resellerSummary{Reseller: account, Clients: len(clients)}
+		for _, client := range clients {
+			if client.Enable {
+				row.ActiveClients++
+			}
+			if slices.Contains(online, client.Email) {
+				row.OnlineClients++
+			}
+			row.AllocatedBytes += client.TotalBytes
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 func resellerList(c *gin.Context) {
-	rows, err := reseller.List()
+	accounts, err := reseller.List()
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	rows, err := summarize(accounts, (&service.InboundService{}).GetOnlineClients())
 	if err != nil {
 		reply(c, nil, err)
 		return

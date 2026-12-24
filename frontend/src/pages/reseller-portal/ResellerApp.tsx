@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Col, ConfigProvider, Form, Input, Layout, Progress, Row, Space, Spin, Statistic, Tag, message } from 'antd';
+import { Card, Col, ConfigProvider, Layout, Progress, Row, Space, Spin, Statistic, Tag } from 'antd';
 
 import { keys } from '@/api/queryKeys';
 import { useTheme } from '@/hooks/useTheme';
-import AppSidebar, { LanguageSelect } from '@/layouts/AppSidebar';
+import AppSidebar from '@/layouts/AppSidebar';
 import ClientsPage from '@/pages/clients/ClientsPage';
 import GroupsPage from '@/pages/groups/GroupsPage';
+import LoginPage from '@/pages/login/LoginPage';
 import { HttpUtil } from '@/utils';
 
 import ApiDocs from './ApiDocs';
@@ -119,40 +120,19 @@ const router = createHashRouter([
   { path: '/api-docs', element: <ApiPage /> },
 ]);
 
+// The administrator's sign-in page, signing in to the reseller panel instead.
 function Login() {
   const tr = useTr();
-  const { antdThemeConfig } = useTheme();
-  const [messageApi, context] = message.useMessage();
 
   const login = async (values: { username: string; password: string }) => {
-    const reply = await call('login', values);
-    if (!reply.success) {
-      messageApi.error(tr('نام کاربری یا رمز اشتباه است', 'Wrong username or password'));
-      return;
-    }
+    const reply = await call('login', { username: values.username, password: values.password });
+    if (!reply.success) return tr('نام کاربری یا رمز اشتباه است', 'Wrong username or password');
     // A full reload starts with the new session and no cached data.
     window.location.reload();
+    return '';
   };
 
-  return (
-    <ConfigProvider theme={antdThemeConfig}>
-      {context}
-      <Card title="Void Security 13" style={{ maxWidth: 360, margin: '10vh auto' }}>
-        <Form layout="vertical" onFinish={login}>
-          <Form.Item name="username" label={tr('نام کاربری', 'Username')} rules={[{ required: true }]}>
-            <Input dir="ltr" autoComplete="username" />
-          </Form.Item>
-          <Form.Item name="password" label={tr('رمز عبور', 'Password')} rules={[{ required: true }]}>
-            <Input.Password dir="ltr" autoComplete="current-password" />
-          </Form.Item>
-          <Space orientation="vertical" style={{ width: '100%' }}>
-            <Button type="primary" htmlType="submit" block>{tr('ورود', 'Log In')}</Button>
-            <LanguageSelect />
-          </Space>
-        </Form>
-      </Card>
-    </ConfigProvider>
-  );
+  return <LoginPage onLogin={login} />;
 }
 
 export default function ResellerApp() {

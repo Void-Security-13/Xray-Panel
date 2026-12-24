@@ -35,7 +35,12 @@ type LoginForm = LoginFormValues;
 
 const basePath = window.X_UI_BASE_PATH || '';
 
-export default function LoginPage() {
+interface Props {
+  // Another sign-in that wants this look: returns the error to show, empty when it worked.
+  onLogin?: (values: LoginForm) => Promise<string>;
+}
+
+export default function LoginPage({ onLogin }: Props) {
   const { t } = useTranslation();
   const { isDark, isUltra, toggleTheme, toggleUltra, antdThemeConfig } = useTheme();
   const [messageApi, messageContextHolder] = message.useMessage();
@@ -44,7 +49,8 @@ export default function LoginPage() {
     setMessageInstance(messageApi);
   }, [messageApi]);
 
-  const [fetched, setFetched] = useState(false);
+  const external = !!onLogin;
+  const [fetched, setFetched] = useState(external);
   const [submitting, setSubmitting] = useState(false);
   const [twoFactorEnable, setTwoFactorEnable] = useState(false);
   const [headlineIndex, setHeadlineIndex] = useState(0);
@@ -63,6 +69,7 @@ export default function LoginPage() {
   }, [headlineWords.length]);
 
   useEffect(() => {
+    if (external) return undefined;
     let cancelled = false;
     (async () => {
       const msg = await HttpUtil.post('/getTwoFactorEnable');
@@ -71,17 +78,22 @@ export default function LoginPage() {
       setFetched(true);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [external]);
 
   const onSubmit = useCallback(async (values: LoginForm) => {
     setSubmitting(true);
     try {
+      if (onLogin) {
+        const error = await onLogin(values);
+        if (error) messageApi.error(error);
+        return;
+      }
       const msg = await HttpUtil.post('/login', values);
       if (msg.success) window.location.href = basePath + 'panel/';
     } finally {
       setSubmitting(false);
     }
-  }, []);
+  }, [onLogin, messageApi]);
 
   const onLangChange = useCallback((next: string) => {
     setLang(next);
