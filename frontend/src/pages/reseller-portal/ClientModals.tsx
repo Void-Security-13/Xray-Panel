@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Checkbox, Descriptions, Form, Input, InputNumber, Modal, QRCode, Spin, Typography, message } from 'antd';
+import { Checkbox, Descriptions, Form, Input, InputNumber, Modal, QRCode, Spin, Typography, message } from 'antd';
 
 import { SizeFormatter } from '@/utils';
 
