@@ -12,7 +12,8 @@ import {
 import ClientTrafficCell from '@/components/clients/ClientTrafficCell';
 import '@/pages/clients/ClientsPage.css';
 
-import { AdjustModal, BulkAddModal, ClientModal, InfoModal, LinksModal } from './ClientModals';
+import ClientForm from './ClientForm';
+import { AdjustModal, BulkAddModal, InfoModal, LinksModal } from './ClientModals';
 import { GB, call, type Client, type Me } from './api';
 
 interface Props {
@@ -289,7 +290,15 @@ export default function Clients({ me, clients, reload, tr }: Props) {
         </Card>
       </Col>
 
-      {form !== null && <ClientModal me={me} client={form === 'new' ? null : form} onClose={() => setForm(null)} reload={reload} tr={tr} />}
+      {form !== null && (
+        <ClientForm
+          me={me}
+          client={form === 'new' ? null : form}
+          groups={[...new Set(clients.map((c) => c.group).filter(Boolean))]}
+          onClose={() => setForm(null)}
+          reload={reload}
+        />
+      )}
       {bulkAdd && <BulkAddModal me={me} onClose={() => setBulkAdd(false)} reload={reload} tr={tr} />}
       {adjust && (
         <AdjustModal

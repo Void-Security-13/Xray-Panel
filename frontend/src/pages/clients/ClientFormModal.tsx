@@ -71,6 +71,8 @@ interface ClientFormModalProps {
   attachedIds?: number[];
   tgBotEnable?: boolean;
   groups?: string[];
+  // Set where the panel's admin-only settings are not offered.
+  noReverseTag?: boolean;
   save: (
     payload: Record<string, unknown> | SaveCreatePayload,
     meta: SaveMetaEdit | SaveMetaCreate,
@@ -143,6 +145,7 @@ export default function ClientFormModal({
   attachedIds = [],
   tgBotEnable = false,
   groups = [],
+  noReverseTag = false,
   save,
   resetTraffic,
   onOpenChange,
@@ -258,8 +261,8 @@ export default function ClientFormModal({
   );
 
   const showReverseTag = useMemo(
-    () => (form.inboundIds || []).some((id) => vlessLikeIds.has(id)),
-    [form.inboundIds, vlessLikeIds],
+    () => !noReverseTag && (form.inboundIds || []).some((id) => vlessLikeIds.has(id)),
+    [noReverseTag, form.inboundIds, vlessLikeIds],
   );
 
   const showSecurity = useMemo(
@@ -302,7 +305,7 @@ export default function ClientFormModal({
   );
 
   async function loadIps() {
-    if (!isEdit || !client?.email) return;
+    if (!DEVICE_LIMIT_ENABLED || !isEdit || !client?.email) return;
     setIpsLoading(true);
     try {
       const msg = await HttpUtil.post(`/panel/api/clients/ips/${encodeURIComponent(client.email)}`) as ApiMsg<unknown[]>;

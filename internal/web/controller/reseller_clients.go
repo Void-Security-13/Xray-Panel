@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
@@ -91,6 +92,8 @@ func (a *resellerClients) add(c *gin.Context) {
 		Delayed    bool   `json:"delayed"`
 		Comment    string `json:"comment"`
 		Inbounds   []int  `json:"inbounds"`
+		Enable     *bool  `json:"enable"`
+		clientFields
 	}
 	if err := c.ShouldBindJSON(&form); err != nil {
 		reply(c, nil, err)
@@ -104,26 +107,46 @@ func (a *resellerClients) add(c *gin.Context) {
 	case !reseller.ValidName(form.Name):
 		reply(c, nil, localized(c, "نام کاربر: ۳ تا ۳۲ حرف انگلیسی، عدد، _ . -", "user name: 3-32 characters, letters, digits, _ . -"))
 		return
-	case form.TotalBytes < 0 || form.Days < 0 || form.Days > 3650 || len(form.Comment) > 500:
+	case form.TotalBytes < 0 || form.Days < 0 || form.Days > maxDays || len(form.Comment) > 500 || !form.valid(model.Client{}):
 		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
 		return
 	case !account.CanUse(form.Inbounds...):
 		reply(c, nil, localized(c, "اینباند مجاز انتخاب کنید", "choose an allowed inbound"))
 		return
 	}
-	payload := &service.ClientCreatePayload{
-		Client: model.Client{
-			Email: form.Name, SubID: uuid.NewString(), Enable: true,
-			TotalGB: form.TotalBytes, ExpiryTime: expiryFor(form.Days, form.Delayed), Comment: form.Comment,
-		},
-		InboundIds: slices.Clone(form.Inbounds),
+	client := model.Client{
+		Email: form.Name, SubID: uuid.NewString(), Enable: true,
+		TotalGB: form.TotalBytes, ExpiryTime: expiryFor(form.Days, form.Delayed), Comment: form.Comment,
 	}
+	form.apply(&client)
+	payload := &service.ClientCreatePayload{Client: client, InboundIds: slices.Clone(form.Inbounds)}
 
 	reseller.Lock.Lock()
 	defer reseller.Lock.Unlock()
+	// Create would take over an existing client that has the same name and subId.
+	var used int64
+	if err := database.GetDB().Model(&model.ClientRecord{}).Where("email = ?", form.Name).Count(&used).Error; err != nil {
+		reply(c, nil, err)
+		return
+	}
+	taken, err := form.taken(form.Name)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	if used > 0 || taken {
+		reply(c, nil, localized(c, "این نام یا مشخصه قبلا استفاده شده است", "the name or a credential is already in use"))
+		return
+	}
 	needRestart, err := a.clientService.Create(&a.inboundService, payload)
 	// A partly applied create still leaves a client behind, which must be owned.
 	owned, claimErr := reseller.Claim(row.Id, form.Name, payload.Client.SubID)
+	// A new client is always created switched on.
+	if err == nil && claimErr == nil && owned && form.Enable != nil && !*form.Enable {
+		var restart bool
+		_, restart, err = a.clientService.SetClientEnableByEmail(&a.inboundService, form.Name, false)
+		needRestart = needRestart || restart
+	}
 	if needRestart || owned {
 		a.changed(needRestart)
 	}
@@ -151,6 +174,8 @@ func (a *resellerClients) update(c *gin.Context) {
 		Comment  *string `json:"comment"`
 		Enable   *bool   `json:"enable"`
 		Inbounds []int   `json:"inbounds"`
+		Name     string  `json:"name"`
+		clientFields
 	}
 	id, err := strconv.Atoi(c.Param("id"))
 	if err == nil {
@@ -160,7 +185,7 @@ func (a *resellerClients) update(c *gin.Context) {
 		reply(c, nil, err)
 		return
 	}
-	if (form.TotalBytes != nil && *form.TotalBytes < 0) || (form.Days != nil && (*form.Days < 0 || *form.Days > 3650)) ||
+	if (form.TotalBytes != nil && *form.TotalBytes < 0) || (form.Days != nil && (*form.Days < 0 || *form.Days > maxDays)) ||
 		form.AddDays < -3650 || form.AddDays > 3650 || (form.Comment != nil && len(*form.Comment) > 500) {
 		reply(c, nil, localized(c, "عدد نامعتبر است", "invalid number"))
 		return
@@ -188,6 +213,37 @@ func (a *resellerClients) update(c *gin.Context) {
 		return
 	}
 	updated := record.ToClient()
+	if !form.valid(*updated) || (form.Name != "" && form.Name != client.Email && !reseller.ValidName(form.Name)) {
+		reply(c, nil, localized(c, "مقدار نامعتبر است", "invalid value"))
+		return
+	}
+	// Only new values are compared, so an older shared one does not block edits.
+	chosen := form.clientFields
+	for _, field := range []struct {
+		value   *string
+		current string
+	}{{&chosen.SubID, updated.SubID}, {&chosen.UUID, updated.ID}, {&chosen.Password, updated.Password}, {&chosen.Auth, updated.Auth}} {
+		if *field.value == field.current {
+			*field.value = ""
+		}
+	}
+	taken, err := chosen.taken(client.Email)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	if taken {
+		reply(c, nil, localized(c, "این مشخصه قبلا استفاده شده است", "the credential is already in use"))
+		return
+	}
+	if form.Name != "" && form.Name != client.Email {
+		// Count what was used before the counter moves to the new name.
+		if err := reseller.Settle(); err != nil {
+			reply(c, nil, err)
+			return
+		}
+		updated.Email = form.Name
+	}
 	if form.TotalBytes != nil {
 		updated.TotalGB = *form.TotalBytes
 	}
@@ -198,6 +254,7 @@ func (a *resellerClients) update(c *gin.Context) {
 		updated.Enable = *form.Enable
 	}
 	switch {
+	case form.ExpiryTime != nil:
 	case form.Days != nil:
 		updated.ExpiryTime = expiryFor(*form.Days, form.Delayed)
 	case updated.ExpiryTime > 0:
@@ -205,7 +262,15 @@ func (a *resellerClients) update(c *gin.Context) {
 	case updated.ExpiryTime < 0:
 		updated.ExpiryTime = min(updated.ExpiryTime-int64(form.AddDays)*86_400_000, -86_400_000)
 	}
+	form.apply(updated)
 	needRestart, err := a.clientService.UpdateByEmail(&a.inboundService, client.Email, *updated)
+	if err == nil {
+		client.Email = updated.Email
+	}
+	// The update itself never empties a group.
+	if err == nil && form.Group != nil && *form.Group == "" {
+		err = database.GetDB().Model(&model.ClientRecord{}).Where("id = ?", client.RecordId).Update("group_name", "").Error
+	}
 	if err == nil && len(form.Inbounds) > 0 {
 		var restart bool
 		restart, err = a.moveClient(client, form.Inbounds, account)

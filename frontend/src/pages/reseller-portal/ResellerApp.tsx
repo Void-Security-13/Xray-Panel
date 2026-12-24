@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, Card, Col, ConfigProvider, Drawer, Form, Input, Layout, Menu, Progress, Row, Select, Space, Spin, Statistic, Tag, message } from 'antd';
 import { ApiOutlined, DashboardOutlined, LogoutOutlined, MenuOutlined, TeamOutlined } from '@ant-design/icons';
 
+import { setDatepicker } from '@/hooks/useDatepicker';
 import { pauseAnimationsUntilLeave, useTheme } from '@/hooks/useTheme';
 import { DonateButton, ThemeCycleButton, WalletButton } from '@/layouts/AppSidebar';
 import { LanguageManager } from '@/utils';
@@ -36,6 +37,8 @@ export default function ResellerApp() {
   const load = useCallback(async () => {
     const account = await call<Me>('me');
     if (account.success && account.obj) {
+      // Set here so the date picker never asks the admin API for it.
+      setDatepicker(account.obj.calendar || 'gregorian');
       setMe(account.obj);
       const list = await call<Client[]>('clients');
       if (list.success) setClients(list.obj || []);

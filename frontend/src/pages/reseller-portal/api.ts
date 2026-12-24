@@ -1,3 +1,5 @@
+import type { InboundOption } from '@/schemas/client';
+
 export interface Reply<T> {
   success: boolean;
   msg?: string;
@@ -46,7 +48,8 @@ export interface Me {
   account: Account;
   active: boolean;
   hasToken: boolean;
-  inbounds: { id: number; remark: string; port: number }[];
+  calendar?: 'gregorian' | 'jalalian';
+  inbounds: InboundOption[];
 }
 
 export interface Client {
@@ -59,6 +62,14 @@ export interface Client {
   up: number;
   down: number;
   comment: string;
+  subId: string;
+  uuid: string;
+  password: string;
+  auth: string;
+  flow: string;
+  security: string;
+  group: string;
+  reset: number;
   inboundIds: number[] | null;
   online: boolean;
 }

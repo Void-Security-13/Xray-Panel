@@ -21,7 +21,14 @@ var ErrNotOwned = errors.New("no such client")
 type Client struct {
 	model.ResellerClient
 	Email      string `json:"email"`
-	SubID      string `json:"-"`
+	SubID      string `json:"subId"`
+	UUID       string `json:"uuid"`
+	Password   string `json:"password"`
+	Auth       string `json:"auth"`
+	Flow       string `json:"flow"`
+	Security   string `json:"security"`
+	Group      string `json:"group"`
+	Reset      int    `json:"reset"`
 	Enable     bool   `json:"enable"`
 	TotalBytes int64  `json:"totalBytes"`
 	ExpiryMs   int64  `json:"expiryMs"`
@@ -96,6 +103,8 @@ func Clients(resellerID int) ([]Client, error) {
 			ResellerClient: row, Email: rec.Email, SubID: rec.SubID, Enable: rec.Enable,
 			TotalBytes: rec.TotalGB, ExpiryMs: rec.ExpiryTime, UsedBytes: up + down,
 			Up: up, Down: down, Comment: rec.Comment,
+			UUID: rec.UUID, Password: rec.Password, Auth: rec.Auth, Flow: rec.Flow,
+			Security: rec.Security, Group: rec.Group, Reset: rec.Reset,
 		})
 	}
 	return out, nil

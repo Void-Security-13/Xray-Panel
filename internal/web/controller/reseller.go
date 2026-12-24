@@ -130,16 +130,21 @@ func sessionReseller(c *gin.Context) *model.Reseller {
 	return row
 }
 
-type inboundOption struct {
-	Id     int    `json:"id"`
-	Remark string `json:"remark"`
-	Port   int    `json:"port"`
-}
-
-func inboundOptions() ([]inboundOption, error) {
-	rows := []inboundOption{}
-	err := database.GetDB().Model(&model.Inbound{}).Select("id", "remark", "port").Order("id").Scan(&rows).Error
-	return rows, err
+// inboundOptions is what the client form needs to know about each inbound.
+func inboundOptions() ([]service.InboundOption, error) {
+	var ids []int
+	if err := database.GetDB().Model(&model.Inbound{}).Distinct().Pluck("user_id", &ids).Error; err != nil {
+		return nil, err
+	}
+	out := []service.InboundOption{}
+	for _, id := range ids {
+		options, err := (&service.InboundService{}).GetInboundOptions(id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, options...)
+	}
+	return out, nil
 }
 
 func resellerMe(c *gin.Context) {
@@ -150,13 +155,14 @@ func resellerMe(c *gin.Context) {
 	}
 	all, err := inboundOptions()
 	account := reseller.AccountOf(row)
-	allowed := []inboundOption{}
+	allowed := []service.InboundOption{}
 	for _, in := range all {
 		if account.CanUse(in.Id) {
 			allowed = append(allowed, in)
 		}
 	}
-	reply(c, gin.H{"hasToken": row.TokenHash != "", "account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
+	calendar, _ := (&service.SettingService{}).GetDatepicker()
+	reply(c, gin.H{"calendar": calendar, "hasToken": row.TokenHash != "", "account": row, "active": account.Active(time.Now()), "inbounds": allowed}, err)
 }
 
 func resellerList(c *gin.Context) {

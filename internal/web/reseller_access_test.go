@@ -12,9 +12,9 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/reseller"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"github.com/robfig/cron/v3"
 )
@@ -177,6 +177,37 @@ func TestResellerSessionHasNoAdminAccess(t *testing.T) {
 	if err := database.GetDB().First(&counted, row.Id).Error; err != nil || counted.UsedBytes != 100 {
 		t.Fatalf("reseller usage after reset = %d, %v", counted.UsedBytes, err)
 	}
+	// The fields of the client form, and what another client owns is refused.
+	form := fmt.Sprintf(`{"name":"dave","expiryTime":-86400000,"reset":30,"group":"vip","subId":"dave-sub-0001","enable":false,"inbounds":[%d]}`, inbound.Id)
+	if got := bearer(http.MethodPost, "/reseller/clients/add", form).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("form add: %s", got)
+	}
+	both, err := reseller.Clients(row.Id)
+	if err != nil || len(both) != 2 {
+		t.Fatalf("owned = %+v, %v", both, err)
+	}
+	dave := both[1]
+	if dave.ExpiryMs != -86400000 || dave.Reset != 30 || dave.Group != "vip" || dave.SubID != "dave-sub-0001" || dave.Enable {
+		t.Fatalf("form client = %+v", dave)
+	}
+	for _, stolen := range []string{
+		fmt.Sprintf(`{"name":"carol","subId":%q,"inbounds":[%d]}`, both[0].SubID, inbound.Id),
+		fmt.Sprintf(`{"name":"mallory","subId":"dave-sub-0001","inbounds":[%d]}`, inbound.Id),
+		fmt.Sprintf(`{"name":"mallory","uuid":%q,"inbounds":[%d]}`, dave.UUID, inbound.Id),
+	} {
+		if got := bearer(http.MethodPost, "/reseller/clients/add", stolen).Body.String(); !strings.Contains(got, `"success":false`) {
+			t.Errorf("used credential accepted: %s", got)
+		}
+	}
+	rename := fmt.Sprintf("/reseller/clients/update/%d", dave.Id)
+	if got := bearer(http.MethodPost, rename, `{"name":"david","group":""}`).Body.String(); !strings.Contains(got, `"success":true`) {
+		t.Fatalf("rename: %s", got)
+	}
+	renamed, err := reseller.Owned(row.Id, dave.Id)
+	if err != nil || renamed.Email != "david" || renamed.Group != "" || renamed.UUID != dave.UUID || renamed.Reset != 30 {
+		t.Fatalf("renamed = %+v, %v", renamed, err)
+	}
+
 	for _, path := range []string{"/panel/api/inbounds/list", "/reseller/admin/api/list"} {
 		if code := bearer(http.MethodGet, path, "").Code; code == http.StatusOK {
 			t.Errorf("token reached %s", path)
