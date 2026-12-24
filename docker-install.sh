@@ -82,6 +82,21 @@ ask_port() {
   done
 }
 
+# What this server's own PostgreSQL adds to the one in docker-compose.yml.
+postgres_service() {
+  echo "  postgres:"
+  if [ -n "$PG_MAJOR" ]; then
+    # A moved database: the name and version must not collide with the old server's.
+    echo "    image: postgres:$PG_MAJOR-alpine"
+    echo "    container_name: void_postgres"
+  fi
+  echo "    environment:"
+  echo "      POSTGRES_PASSWORD: $PG_PASS"
+  if [ -n "$PG_MAJOR" ]; then echo "      PGDATA: /var/lib/postgresql/data"; fi
+  echo "    ports:"
+  echo "      - \"127.0.0.1:${PG_PORT:-5432}:5432\""
+}
+
 # docker-compose.override.yml holds what only this server needs.
 write_override() {
   [ -n "$PG$VOLUMES" ] || return 0
@@ -97,13 +112,7 @@ write_override() {
       echo "    volumes:"
       printf '%s' "$VOLUMES"
     fi
-    if [ "$PG" = local ]; then
-      echo "  postgres:"
-      echo "    environment:"
-      echo "      POSTGRES_PASSWORD: $PG_PASS"
-      echo "    ports:"
-      echo '      - "127.0.0.1:5432:5432"'
-    fi
+    if [ "$PG" = local ]; then postgres_service; fi
   } >docker-compose.override.yml
   chmod 600 docker-compose.override.yml
 }
@@ -112,11 +121,11 @@ start_database() {
   [ "$PG" = local ] || return 0
   echo "COMPOSE_PROFILES=postgres" >.env
   docker compose up -d postgres
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  for _ in $(seq 1 60); do
     if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U xui >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
-  echo "PostgreSQL did not start; is port 5432 already in use?" >&2
+  echo "PostgreSQL did not start; is port ${PG_PORT:-5432} already in use?" >&2
   exit 1
 }
 
@@ -284,21 +293,45 @@ stop_here() {
   exit 1
 }
 
+# The PostgreSQL settings the native 3x-ui service was started with.
+env_value() {
+  for f in /etc/default/x-ui /etc/conf.d/x-ui /etc/sysconfig/x-ui; do
+    if [ -f "$f" ]; then sed -n "s/^\(export \)\{0,1\}$1=//p" "$f"; fi
+  done | tail -n 1 | tr -d '\r' | sed "s/^\"\(.*\)\"\$/\1/; s/^'\(.*\)'\$/\1/"
+}
+
+container_env() {
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' 3xui_app | sed -n "s/^$1=//p" | tail -n 1
+}
+
+is_postgres() {
+  case $(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -d ' ') in postgres | postgresql | pg) return 0 ;; esac
+  return 1
+}
+
 find_old() {
-  OLD=""
+  OLD="" OLD_DSN=""
   [ ! -f "$DIR/db/x-ui.db" ] && [ ! -f "$DIR/db/.installed" ] || return 0
   if has docker && docker inspect 3xui_app >/dev/null 2>&1; then
     OLD_DB=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/x-ui"}}{{.Source}}{{end}}{{end}}' 3xui_app)
     case $OLD_DB in "$DIR/db" | "$HOME/Xray-Panel/db") return 0 ;; esac
     OLD=docker
-    [ -f "$OLD_DB/x-ui.db" ] || stop_here "Found a 3x-ui container, but not its SQLite database."
+    if is_postgres "$(container_env XUI_DB_TYPE)"; then
+      OLD_DSN=$(container_env XUI_DB_DSN)
+      [ -n "$OLD_DSN" ] || stop_here "Your panel uses PostgreSQL, but its XUI_DB_DSN was not found."
+    else
+      [ -f "$OLD_DB/x-ui.db" ] || stop_here "Found a 3x-ui container, but not its SQLite database."
+    fi
     OLD_VERSION=$(docker exec 3xui_app /app/x-ui -v 2>/dev/null) || OLD_VERSION=""
-    [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' 3xui_app | grep -c '^XUI_DB_TYPE=postgres')" = 0 ] || stop_here "Your panel uses PostgreSQL; automatic moving supports SQLite only."
   elif [ -x /usr/local/x-ui/x-ui ]; then
     OLD=native
     OLD_DB=/etc/x-ui
-    ! grep -qs '^XUI_DB_TYPE=.\?postgres' /etc/default/x-ui /etc/conf.d/x-ui /etc/sysconfig/x-ui || stop_here "Your panel uses PostgreSQL; automatic moving supports SQLite only."
-    [ -f "$OLD_DB/x-ui.db" ] || stop_here "Found 3x-ui, but not $OLD_DB/x-ui.db."
+    if is_postgres "$(env_value XUI_DB_TYPE)"; then
+      OLD_DSN=$(env_value XUI_DB_DSN)
+      [ -n "$OLD_DSN" ] || stop_here "Your panel uses PostgreSQL, but its XUI_DB_DSN was not found."
+    else
+      [ -f "$OLD_DB/x-ui.db" ] || stop_here "Found 3x-ui, but not $OLD_DB/x-ui.db."
+    fi
     OLD_VERSION=$(/usr/local/x-ui/x-ui -v 2>/dev/null) || OLD_VERSION=""
   else return 0
   fi
@@ -333,7 +366,52 @@ old_mounts() {
         case ${f##*/} in geoip.dat | geosite.dat | geoip_IR.dat | geosite_IR.dat | '*.dat') ;; *) echo "      - $f:/app/bin/${f##*/}" ;; esac
       done
     fi
+    if [ -n "$OLD_DSN" ]; then
+      echo "    environment:"
+      echo "      XUI_DB_TYPE: postgres"
+      echo "      XUI_DB_DSN: '$DSN'"
+      postgres_service
+    fi
   } >docker-compose.override.yml
+  chmod 600 docker-compose.override.yml
+}
+
+# Runs a PostgreSQL client tool where the old panel's database address works.
+old_pg() {
+  image=$1
+  shift
+  sock=""
+  if [ "$PG_NET" = host ] && [ -d /var/run/postgresql ]; then sock="-v /var/run/postgresql:/var/run/postgresql"; fi
+  # shellcheck disable=SC2086
+  docker run --rm --network "$PG_NET" $sock -e PGCONNECT_TIMEOUT=10 "postgres:$image-alpine" "$@"
+}
+
+# Everything that can fail harmlessly happens here, while the old panel still runs.
+prepare_postgres() {
+  PG_NET=host
+  if [ "$OLD" = docker ]; then
+    PG_NET=$(docker inspect -f '{{.HostConfig.NetworkMode}}' 3xui_app)
+    case $PG_NET in default) PG_NET=bridge ;; esac
+  fi
+  num=$(old_pg 16 psql "$OLD_DSN" -Atc 'show server_version_num') || stop_here "Could not connect to your panel's PostgreSQL database."
+  PG_MAJOR=$((num / 10000))
+  if [ "$PG_MAJOR" -lt 16 ]; then PG_MAJOR=16; fi
+  docker pull -q "postgres:$PG_MAJOR-alpine" >/dev/null || stop_here "Could not download PostgreSQL."
+  PG=local
+  PG_PASS=$(random 24)
+  PG_PORT=5432
+  while port_busy "$PG_PORT"; do PG_PORT=$((PG_PORT + 1)); done
+  DSN="postgres://xui:$PG_PASS@127.0.0.1:$PG_PORT/xui?sslmode=disable"
+}
+
+# The data is copied into this panel's own PostgreSQL; the old database is only read.
+copy_postgres() {
+  # Data left by an earlier attempt is set aside, never overwritten.
+  if [ -e pgdata ]; then mv pgdata "pgdata.previous.$$"; fi
+  start_database
+  (umask 077 && old_pg "$PG_MAJOR" pg_dump --no-owner --no-privileges "$OLD_DSN" >db/move.sql)
+  docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U xui -d xui <db/move.sql >/dev/null
+  rm -f db/move.sql
 }
 
 stop_old() {
@@ -349,6 +427,11 @@ stop_old() {
 restore_old() {
   echo "The new panel did not start; bringing your old panel back." >&2
   docker rm -f 3xui_app >/dev/null 2>&1 || true
+  if [ -n "$OLD_DSN" ]; then
+    docker rm -f void_postgres >/dev/null 2>&1 || true
+    rm -rf pgdata
+    rm -f db/move.sql .env
+  fi
   rm -f db/x-ui.db db/x-ui.db-wal db/x-ui.db-shm docker-compose.override.yml
   if [ "$OLD" = docker ]; then
     docker rename 3xui_app_old 3xui_app
@@ -362,7 +445,10 @@ move_data() {
   trap restore_old EXIT
   stop_old
   mkdir -p db
-  for f in "$OLD_DB"/x-ui.db*; do cp -p "$f" db/; done
+  if [ -n "$OLD_DSN" ]; then copy_postgres
+  else
+    for f in "$OLD_DB"/x-ui.db*; do cp -p "$f" db/; done
+  fi
 }
 
 panel_answers() {
@@ -381,6 +467,8 @@ panel_answers() {
 # Only disables the old panel's autostart; it stays on disk as the way back.
 finish_move() {
   trap - EXIT
+  # Marks the folder as set up, so a later run does not move the old panel again.
+  touch db/.installed
   if [ "$OLD" = docker ]; then docker update --restart=no 3xui_app_old >/dev/null
   elif has systemctl; then systemctl disable x-ui >/dev/null 2>&1 || true
   else rc-update del x-ui >/dev/null 2>&1 || true
@@ -399,6 +487,7 @@ main() {
   if has systemctl; then systemctl enable --now docker
   elif has rc-service; then rc-update add docker default; rc-service docker start; sleep 5
   fi
+  PG="" PG_MAJOR="" PG_PORT=""
   # Its own folder, so a database from another install is never reused by accident.
   DIR="$HOME/void-panel"
   # Earlier installs keep the folder they already use.
@@ -415,6 +504,7 @@ main() {
   # Downloaded before the old panel stops, to keep the downtime short.
   docker compose pull 3xui || docker compose build 3xui
   if [ -n "$OLD" ]; then
+    if [ -n "$OLD_DSN" ]; then prepare_postgres; fi
     old_mounts
     move_data
   else

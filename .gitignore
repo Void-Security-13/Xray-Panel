@@ -2,7 +2,6 @@
 .idea/
 .vscode/
 .cursor/
-.claude/
 .cache/
 .sync*
 
