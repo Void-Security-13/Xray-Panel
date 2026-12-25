@@ -535,11 +535,13 @@ main() {
     finish_move
   fi
   watch_updates
-  printf '#!/bin/sh\nexec docker exec -it 3xui_app x-ui "$@"\n' > /usr/local/bin/void && chmod +x /usr/local/bin/void
+  sed "s|@DIR@|$DIR|" void.sh >/usr/local/bin/void.new && chmod +x /usr/local/bin/void.new && mv /usr/local/bin/void.new /usr/local/bin/void
   progress 100
   trap - EXIT
   echo "Done. Type void for the menu."
   if [ -n "$LOGIN" ]; then echo "$LOGIN"; fi
 }
 
-main </dev/null
+# The void menu sources this file for its helpers. An "if", because "a || main"
+# would switch "set -e" off inside main.
+if [ -z "${VOID_LIB:-}" ]; then main </dev/null; fi
