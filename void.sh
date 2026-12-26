@@ -2,7 +2,7 @@
 # Void Security 13 menu. It runs on the server itself, so every entry can act on
 # Docker, the firewall and the kernel; panel settings go through the panel binary.
 DIR="@DIR@"
-RAW=https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void
+RAW=https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main
 
 # Commands such as "void migrate" still go to the panel's own script.
 if [ $# -gt 0 ]; then exec docker exec -it 3xui_app x-ui "$@"; fi

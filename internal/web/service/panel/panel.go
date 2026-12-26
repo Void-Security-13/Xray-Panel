@@ -52,8 +52,8 @@ func (s *PanelService) RestartPanel(delay time.Duration) error {
 
 const (
 	latestBuildURL = "https://api.github.com/repos/Void-Security-13/Xray-Panel/actions/workflows/image.yml/runs" +
-		"?branch=v3.3.1-void&status=success&per_page=1"
-	installCommand = "curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+		"?branch=main&status=success&per_page=1"
+	installCommand = "curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh"
 )
 
 // The installer creates the marker when the host watches for the request file.

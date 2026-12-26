@@ -130,22 +130,22 @@ before_show_menu() {
 
 install() {
     echo "To update, run this on the server itself, outside this menu:"
-    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh"
 }
 
 update() {
     echo "To update, run this on the server itself, outside this menu:"
-    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh"
 }
 
 update_menu() {
     echo "To update, run this on the server itself, outside this menu:"
-    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh"
 }
 
 legacy_version() {
     echo "To update, run this on the server itself, outside this menu:"
-    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh"
 }
 
 # Function to handle the deletion of the script file
@@ -701,7 +701,7 @@ enable_bbr() {
 
 update_shell() {
     echo "To update, run this on the server itself, outside this menu:"
-    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh"
+    echo "  curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh"
 }
 
 xui_pid() {

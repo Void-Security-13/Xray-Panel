@@ -21,7 +21,7 @@ git push -u origin main
 نصب با یک دستور (با کاربر root):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh
 ```
 
 موقع نصب پورت پنل پرسیده می‌شود؛ با زدن Enter پورت پیش‌فرض `2053` (یا پورت فعلی) می‌ماند.

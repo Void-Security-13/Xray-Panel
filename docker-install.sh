@@ -270,7 +270,7 @@ Description=Update Void Security 13
 Type=oneshot
 Environment=HOME=$HOME
 ExecStartPre=/bin/rm -f $DIR/db/update-request
-ExecStart=/bin/sh -c 'curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh'
+ExecStart=/bin/sh -c 'curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh'
 UNIT
   cat >/etc/systemd/system/void-update.path <<UNIT
 [Unit]
@@ -502,9 +502,9 @@ main() {
   # Not a pull: it fails for good once the branch's history has been rewritten.
   # --keep moves to the new files and still refuses to overwrite local edits.
   if [ -d "$DIR/.git" ]; then
-    git -C "$DIR" fetch --depth 1 origin v3.3.1-void
+    git -C "$DIR" fetch --depth 1 origin main
     git -C "$DIR" reset -q --keep FETCH_HEAD
-  else git clone --depth 1 -b v3.3.1-void https://github.com/Void-Security-13/Xray-Panel.git "$DIR"
+  else git clone --depth 1 -b main https://github.com/Void-Security-13/Xray-Panel.git "$DIR"
   fi
   cd "$DIR"
   for keep in cert acme; do

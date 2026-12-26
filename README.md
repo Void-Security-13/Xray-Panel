@@ -15,7 +15,7 @@ An Xray management panel: a fork of [3x-ui](https://github.com/MHSanaei/3x-ui) w
 با یک دستور، با کاربر root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/v3.3.1-void/docker-install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Void-Security-13/Xray-Panel/main/docker-install.sh | sh
 ```
 
 موقع نصب می‌پرسد: دیتابیس (SQLite یا PostgreSQL)، پورت پنل (پیش‌فرض `2053`) و گواهی SSL. آخر کار آدرس، نام کاربری، رمز و توکن API را نشان می‌دهد. بعد از نصب با دستور `void` منوی پنل باز می‌شود.
