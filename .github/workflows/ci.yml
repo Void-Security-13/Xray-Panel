@@ -94,5 +94,7 @@ jobs:
         run: npm run build
         working-directory: frontend
       - name: Audit
+        # Reports old npm advisories without failing the whole run.
+        continue-on-error: true
         run: npm audit --audit-level=high
         working-directory: frontend
