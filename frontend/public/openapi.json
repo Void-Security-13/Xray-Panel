@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Void Security 13 Panel API",
-    "version": "3.x",
+    "version": "1.0.0",
     "description": "Programmatic interface to a Void Security 13 panel. Authenticate either by logging in (cookie) or with an API token from Settings → Security → API Token (Bearer). All endpoints under /panel/api/* honour both modes — an API token is a full-admin credential, so treat it like the panel password."
   },
   "servers": [
